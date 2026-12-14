@@ -65,7 +65,7 @@ const delimiters: {
 ];
 
 type ImportOptionsProps = {
-  selectImportFileName: (fileName: string) => void;
+  selectImportFile: (file: File) => void;
   setDelimiter: (delimiter: Delimiter) => void;
   delimiter: Delimiter;
   fileType: AcceptedFileType | '';
@@ -77,7 +77,7 @@ type ImportOptionsProps = {
 };
 
 function ImportOptions({
-  selectImportFileName,
+  selectImportFile,
   setDelimiter,
   delimiter,
   fileType,
@@ -87,10 +87,13 @@ function ImportOptions({
   ignoreBlanks,
   setIgnoreBlanks,
 }: ImportOptionsProps) {
-  const handleOnSubmit = useCallback((evt) => {
-    evt.preventDefault();
-    evt.stopPropagation();
-  }, []);
+  const handleOnSubmit = useCallback(
+    (evt: React.FormEvent<HTMLFormElement>) => {
+      evt.preventDefault();
+      evt.stopPropagation();
+    },
+    []
+  );
 
   const isCSV = fileType === 'csv';
 
@@ -98,7 +101,7 @@ function ImportOptions({
     <form onSubmit={handleOnSubmit} className={formStyles}>
       <ImportFileInput
         fileName={fileName}
-        selectImportFileName={selectImportFileName}
+        selectImportFile={selectImportFile}
       />
       <Body as="h3" className={optionsHeadingStyles}>
         Options

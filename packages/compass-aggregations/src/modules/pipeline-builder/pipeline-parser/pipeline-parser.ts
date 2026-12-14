@@ -6,8 +6,7 @@ import StageParser, {
   assertStageNode,
   setNodeDisabled,
 } from './stage-parser';
-import { generate } from './utils';
-import { PipelineParserError } from './utils';
+import { generate, PipelineParserError } from './utils';
 
 function commentsToCommentGroups(
   comments: t.Comment[]
@@ -145,7 +144,7 @@ export default class PipelineParser {
       root = PipelineParser._parseStringToRoot(source);
       root.elements.forEach((stage) => {
         try {
-          assertStageNode(stage as t.Expression);
+          assertStageNode(stage);
         } catch (e) {
           errors.push(e as PipelineParserError);
         }

@@ -1,8 +1,8 @@
 import React from 'react';
 import { expect } from 'chai';
 import { screen } from '@mongodb-js/testing-library-compass';
-import { GlobalWrites } from './index';
 import { renderWithStore } from './../../tests/create-store';
+import { GlobalWrites } from './index';
 
 describe('Compass GlobalWrites Plugin', function () {
   it('renders plugin in NOT_READY state', async function () {
@@ -12,7 +12,7 @@ describe('Compass GlobalWrites Plugin', function () {
 
   it('renders plugin in UNSHARDED state', async function () {
     await renderWithStore(<GlobalWrites shardingStatus={'UNSHARDED'} />);
-    expect(screen.getByTestId('shard-collection-button')).to.exist;
+    expect(screen.getByRole('button', { name: 'Shard Collection' })).to.exist;
   });
 
   it('renders plugin in SHARDING state', async function () {

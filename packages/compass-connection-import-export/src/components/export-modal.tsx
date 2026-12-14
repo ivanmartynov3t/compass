@@ -1,4 +1,5 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useMemo } from 'react';
+import { ipcRenderer } from '@mongodb-js/hadron-ipc';
 import {
   Banner,
   Checkbox,
@@ -7,23 +8,31 @@ import {
   FormModal,
   openToast,
   SelectList,
+  SelectListWithGroups,
+  ToastBody,
 } from '@mongodb-js/compass-components';
-import { FileInput } from './file-input';
-import { Passphrase } from './passphrase';
+import { usePreference } from '@mongodb-js/compass-preferences-model/provider';
+import { useFolders } from '@mongodb-js/compass-connections/provider';
 import type { ImportExportResult } from '../hooks/common';
 import { useOpenModalThroughIpc } from '../hooks/common';
 import { useExportConnections } from '../hooks/use-export-connections';
-import { usePreference } from 'compass-preferences-model/provider';
+import { FileInput } from './file-input';
+import { Passphrase } from './passphrase';
+import { groupByFolder } from './group-by-folder';
 
-const TOAST_TIMEOUT_MS = 5000;
 const tableStyles = css({
-  maxHeight: '24vh',
+  maxHeight: '50vh',
   overflow: 'auto',
 });
 
 const SelectListLabel = {
   displayLabelKey: 'name',
   name: 'Connection Name',
+} as const;
+
+const SelectListWithGroupsLabel = {
+  ...SelectListLabel,
+  name: 'Folder & connection Name',
 } as const;
 
 export function ExportConnectionsModal({
@@ -38,14 +47,19 @@ export function ExportConnectionsModal({
   trackingProps?: Record<string, unknown>;
 }): React.ReactElement {
   const finish = useCallback(
-    (result: ImportExportResult) => {
+    (result: ImportExportResult, filename?: string) => {
       setOpen(false);
-      if (result === 'succeeded') {
+      if (result === 'succeeded' && filename) {
         openToast('compass-connection-import-export--export-succeeded', {
           title: 'Export successful',
-          description: 'Connections successfully exported',
+          description: (
+            <ToastBody
+              statusMessage="Connections successfully exported"
+              actionHandler={() => ipcRenderer?.send('show-file', filename)}
+              actionText="show file"
+            />
+          ),
           variant: 'success',
-          timeout: TOAST_TIMEOUT_MS,
         });
         afterExport?.();
       }
@@ -85,6 +99,23 @@ export function ExportConnectionsModal({
     trackingProps,
   });
 
+  const enableConnectionFolders = usePreference('enableConnectionFolders');
+  const { folders, folderAssignments } = useFolders();
+  const groups = useMemo(
+    () =>
+      enableConnectionFolders
+        ? groupByFolder(connectionList, folders, folderAssignments)
+        : null,
+    [enableConnectionFolders, folders, folderAssignments, connectionList]
+  );
+
+  const listProps = {
+    className: tableStyles,
+    label: groups ? SelectListWithGroupsLabel : SelectListLabel,
+    disabled: inProgress,
+    onChange: onChangeConnectionList,
+  };
+
   return (
     <FormModal
       open={open}
@@ -100,13 +131,11 @@ export function ExportConnectionsModal({
       }
       data-testid="connection-export-modal"
     >
-      <SelectList
-        className={tableStyles}
-        items={connectionList}
-        label={SelectListLabel}
-        disabled={inProgress}
-        onChange={onChangeConnectionList}
-      />
+      {groups ? (
+        <SelectListWithGroups groups={groups} {...listProps} />
+      ) : (
+        <SelectList items={connectionList} {...listProps} />
+      )}
       <FormFieldContainer>
         <FileInput
           label="Target File"

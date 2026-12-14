@@ -1,9 +1,4 @@
-import { Chat } from '../src/@ai-sdk/react/chat-react';
 import sinon from 'sinon';
-import {
-  CompassAssistantProvider,
-  type AssistantMessage,
-} from '../src/compass-assistant-provider';
 import {
   type AtlasAuthService,
   type AtlasService,
@@ -12,9 +7,31 @@ import {
   type AtlasAiService,
   type ToolsController,
 } from '@mongodb-js/compass-generative-ai/provider';
-import { render } from '@mongodb-js/testing-library-compass';
+import { render, screen } from '@mongodb-js/testing-library-compass';
 import React from 'react';
+import { flushSync } from 'react-dom';
+import {
+  $getRoot,
+  $getSelection,
+  $isRangeSelection,
+  type LexicalEditor,
+} from 'lexical';
+import { UUID } from 'bson';
 import type { AtlasAdminApiService } from '@mongodb-js/atlas-admin-api/provider';
+import {
+  CompassAssistantProvider,
+  type AssistantMessage,
+  type ThreadedChat,
+} from '../src/compass-assistant-provider';
+import { Chat } from '../src/@ai-sdk/react/chat-react';
+
+export function createChat(
+  init: ConstructorParameters<typeof Chat<AssistantMessage>>[0]
+) {
+  return Object.assign(new Chat<AssistantMessage>(init), {
+    threadId: new UUID().toString(),
+  });
+}
 
 export const createMockChat = ({
   messages,
@@ -25,15 +42,12 @@ export const createMockChat = ({
   status?: Chat<AssistantMessage>['status'];
   transport?: Chat<AssistantMessage>['transport'];
 }) => {
-  const newChat = new Chat<AssistantMessage>({
-    messages,
-    transport,
-  });
+  const newChat = createChat({ messages, transport });
   sinon.replace(newChat, 'sendMessage', sinon.stub());
   if (status) {
     sinon.replaceGetter(newChat, 'status', () => status);
   }
-  return newChat as unknown as Chat<AssistantMessage> & {
+  return newChat as unknown as ThreadedChat & {
     sendMessage: sinon.SinonStub;
   };
 };
@@ -49,11 +63,7 @@ export function createBrokenTransport() {
 }
 
 export function createBrokenChat() {
-  const chat = new Chat<AssistantMessage>({
-    messages: [],
-    transport: createBrokenTransport(),
-  });
-  return chat;
+  return createChat({ messages: [], transport: createBrokenTransport() });
 }
 
 type MockTool = {
@@ -202,7 +212,7 @@ export function renderWithProvider(
   preferences?: Partial<{
     enableGenAIToolCallingAtlasProject: boolean;
     enableGenAIToolCalling: boolean;
-    enableAtlasConnectionErrorDebugger: boolean;
+    enableAtlasConnectionErrorDebuggerTool: boolean;
   }>,
   { projectId }: { projectId?: string } = {}
 ) {
@@ -255,4 +265,34 @@ export function renderWithProvider(
       },
     }
   );
+}
+
+export const getComposerEditor = () =>
+  screen.getByRole('textbox', { name: 'Ask a question' });
+
+// The composer is a Lexical editor, which ignores the key and input events
+// user-event produces for contenteditable, so insert text through the editor
+// instance Lexical attaches to its root element.
+export function typeInComposer(text: string) {
+  const element = getComposerEditor() as HTMLElement & {
+    __lexicalEditor: LexicalEditor;
+  };
+  // Lexical only mirrors its selection into the DOM while focused
+  element.focus();
+  // Lexical reports the change to React from a listener, so flush it here for
+  // the next assertion or click to see the updated state.
+  flushSync(() => {
+    element.__lexicalEditor.update(
+      () => {
+        if (!$isRangeSelection($getSelection())) {
+          $getRoot().selectEnd();
+        }
+        const selection = $getSelection();
+        if ($isRangeSelection(selection)) {
+          selection.insertText(text);
+        }
+      },
+      { discrete: true }
+    );
+  });
 }

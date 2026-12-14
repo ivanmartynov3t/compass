@@ -11,12 +11,13 @@ import {
   cx,
   spacing,
   useId,
+  getIdSelector,
 } from '@mongodb-js/compass-components';
+import { toJSString } from '@mongodb-js/shell-bson-parser';
+import type { Document } from 'bson';
 import type { BSONObject } from '../stores/crud-store';
-import { toJSString } from 'mongodb-query-parser';
 import { ReadonlyFilter } from './readonly-filter';
 import ReadonlyDocument from './readonly-document';
-import type { Document } from 'bson';
 
 const footerStyles = css({
   display: 'flex',
@@ -100,7 +101,7 @@ const BulkDeleteModal: React.FunctionComponent<BulkDeleteModalProps> = ({
       setOpen={onCancel}
       open={open}
       data-testid="bulk-delete-modal"
-      initialFocus={`#${exportButtonId}`}
+      initialFocus={getIdSelector(exportButtonId)}
     >
       <ModalHeader
         title={`Delete ${documentCount ?? ''} document${

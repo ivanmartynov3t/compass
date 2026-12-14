@@ -6,8 +6,8 @@ import {
 } from '@mongodb-js/testing-library-compass';
 import { expect } from 'chai';
 import sinon from 'sinon';
-import { SearchStageDiagnoseButton } from './search-stage-diagnose-button';
 import type { ConnectionInfo } from '@mongodb-js/compass-connections/provider';
+import { SearchStageDiagnoseButton } from './search-stage-diagnose-button';
 
 const CONNECTION: ConnectionInfo = {
   id: 'test',
@@ -30,13 +30,16 @@ function renderButton(
 describe('SearchStageDiagnoseButton', function () {
   it('renders the button', async function () {
     await renderButton();
-    expect(screen.getByTestId('diagnose-button')).to.exist;
+    expect(screen.getByRole('button', { name: 'Investigate no results' })).to
+      .exist;
   });
 
   it('calls onClick when clicked', async function () {
     const onClick = sinon.stub();
     await renderButton({ onClick });
-    userEvent.click(screen.getByTestId('diagnose-button'));
+    userEvent.click(
+      screen.getByRole('button', { name: 'Investigate no results' })
+    );
     expect(onClick).to.have.been.calledOnce;
   });
 });

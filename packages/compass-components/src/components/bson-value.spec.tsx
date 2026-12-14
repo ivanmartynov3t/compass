@@ -15,9 +15,9 @@ import {
   BSONSymbol,
   Decimal128,
 } from 'bson';
-import BSONValue from './bson-value';
 import { expect } from 'chai';
 import { render, cleanup, screen } from '@mongodb-js/testing-library-compass';
+import BSONValue from './bson-value';
 import { BSONDisplayOptionsProvider } from './document-list/bson-display-options-context';
 
 describe('BSONValue', function () {
@@ -90,12 +90,12 @@ describe('BSONValue', function () {
     {
       type: 'DBRef',
       value: new DBRef('foo', new ObjectId('5d505646cf6d4fe581014ab2')),
-      expected: `DBRef("foo", ObjectId('5d505646cf6d4fe581014ab2'))`,
+      expected: `DBRef("foo", ObjectId("5d505646cf6d4fe581014ab2"))`,
     },
     {
       type: 'DBRef',
       value: new DBRef('foo', new ObjectId('5d505646cf6d4fe581014ab2'), 'buz'),
-      expected: `DBRef("foo", ObjectId('5d505646cf6d4fe581014ab2'), "buz")`,
+      expected: `DBRef("foo", ObjectId("5d505646cf6d4fe581014ab2"), "buz")`,
     },
     {
       type: 'DBRef',
@@ -105,17 +105,17 @@ describe('BSONValue', function () {
         undefined,
         { a: 1 }
       ),
-      expected: `DBRef("foo", ObjectId('5d505646cf6d4fe581014ab2'), undefined, {a:1})`,
+      expected: `DBRef("foo", ObjectId("5d505646cf6d4fe581014ab2"), undefined, {"a":1})`,
     },
     {
       type: 'DBRef',
       value: new DBRef('foo', 'some-string-id' as any),
-      expected: `DBRef("foo", 'some-string-id')`,
+      expected: `DBRef("foo", "some-string-id")`,
     },
     {
       type: 'DBRef',
       value: new DBRef('a', { x: '5f16b8bebe434dc98cdfc9cb' } as any),
-      expected: `DBRef("a", {x:'5f16b8bebe434dc98cdfc9cb'})`,
+      expected: `DBRef("a", {"x":"5f16b8bebe434dc98cdfc9cb"})`,
     },
     {
       type: 'DBRef',
@@ -156,10 +156,8 @@ describe('BSONValue', function () {
     },
     {
       type: 'String',
-      value:
-        'this is a string of test that is less than is more than 70 symbols for the purpose of showing truncated text',
-      expected:
-        '"this is a string of test that is less than is more than 70 symbols for…"',
+      value: `long string ${'a'.repeat(2000)}`,
+      expected: `"long string ${'a'.repeat(988)}…"`,
     },
     { type: 'Undefined', value: undefined, expected: 'undefined' },
     { type: 'Null', value: null, expected: 'null' },
@@ -193,7 +191,72 @@ describe('BSONValue', function () {
     const element = container.querySelector('.element-value');
     const title = element?.getAttribute('title') ?? '';
     expect(title.length).to.be.lessThan(largeString.length);
-    expect(title.length).to.equal(1001);
+    // 1000 chars, the ellipsis and the two quotes.
+    expect(title.length).to.equal(1003);
+  });
+
+  it('render string values with bidi control characters as stored', function () {
+    const value = 'user\u202Enimda';
+    const { container } = render(<BSONValue type="String" value={value} />);
+
+    const element = container.querySelector('.element-value');
+    expect(element?.textContent).to.equal(`"${value}"`);
+    expect(element?.getAttribute('title')).to.equal(`"${value}"`);
+  });
+
+  it('isolate the bidi context of string values from the surrounding quotes', function () {
+    const value =
+      '\u2068\u0627\u0644\u0634\u0645\u0633 \u0648\u0627\u0644\u0642\u0645\u0631\u2069 2024';
+    render(<BSONValue type="String" value={value} />);
+
+    const isolated = screen.getByText(value);
+    expect(getComputedStyle(isolated).unicodeBidi).to.equal('isolate');
+  });
+
+  describe('bidi isolation of BSON strings', function () {
+    function expectIsolated(text: string) {
+      expect(getComputedStyle(screen.getByText(text)).unicodeBidi).to.equal(
+        'isolate'
+      );
+    }
+
+    it('isolate the pattern and options of regular expressions', function () {
+      render(
+        <BSONValue type="BSONRegExp" value={new BSONRegExp('abc', 'im')} />
+      );
+
+      expectIsolated('abc');
+      expectIsolated('im');
+    });
+
+    it('isolate the code and scope of code values', function () {
+      render(
+        <BSONValue type="Code" value={new Code('var a = 1', { foo: 'bar' })} />
+      );
+
+      expectIsolated('var a = 1');
+      expectIsolated('{"foo":"bar"}');
+    });
+
+    it('isolate symbol values', function () {
+      render(<BSONValue type="BSONSymbol" value={new BSONSymbol('sym')} />);
+
+      expectIsolated('sym');
+    });
+
+    it('isolate the string parts of DBRef values', function () {
+      render(
+        <BSONValue
+          type="DBRef"
+          value={new DBRef('coll', 'some-id' as any, 'db', { a: 'b' })}
+        />
+      );
+
+      expectIsolated('coll');
+      expectIsolated('some-id');
+      expectIsolated('db');
+      expectIsolated('{"a":"b"}');
+    });
   });
 
   it('should render an info link for encrypted values', async function () {

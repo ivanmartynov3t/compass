@@ -1,13 +1,12 @@
-import os from 'os';
+import type { Readable, Duplex } from 'node:stream';
+import { addAbortSignal } from 'node:stream';
 import type { Document } from 'bson';
-import type { Readable, Writable, Duplex } from 'stream';
-import { addAbortSignal } from 'stream';
-import type { ImportResult, ErrorJSON, ImportOptions } from './import-types';
-import { ImportWriter } from './import-writer';
+import stripBomStream from 'strip-bom-stream';
 import { createDebug } from '../utils/logger';
 import { Utf8Validator } from '../utils/utf8-validator';
 import { ByteCounter } from '../utils/byte-counter';
-import stripBomStream from 'strip-bom-stream';
+import type { ImportResult, ErrorJSON, ImportOptions } from './import-types';
+import { ImportWriter } from './import-writer';
 
 const debug = createDebug('import');
 
@@ -47,18 +46,6 @@ export function errorToJSON(error: any): ErrorJSON {
   }
 
   return obj;
-}
-
-export function writeErrorToLog(output: Writable, error: any): Promise<void> {
-  return new Promise(function (resolve) {
-    output.write(JSON.stringify(error) + os.EOL, 'utf8', (err: unknown) => {
-      if (err) {
-        debug('error while writing error', err);
-      }
-      // we always resolve because we ignore the error
-      resolve();
-    });
-  });
 }
 
 function hasArrayOfLength(
@@ -119,7 +106,6 @@ export async function doImport(
   {
     dataService,
     ns,
-    output,
     abortSignal,
     progressCallback,
     errorCallback,
@@ -166,7 +152,7 @@ export async function doImport(
   }
 
   try {
-    for await (const chunk of stream as Readable) {
+    for await (const chunk of stream) {
       // Call progress and increase the number processed even if it errors
       // below. The import writer stats at the end stores how many got written.
       // This way progress updates continue even if every row fails to parse.
@@ -197,9 +183,6 @@ export async function doImport(
           const transformedError = errorToJSON(err);
           debug('transform error', transformedError);
           errorCallback?.(transformedError);
-          if (output) {
-            await writeErrorToLog(output, transformedError);
-          }
         }
         continue;
       }
@@ -223,15 +206,8 @@ export async function doImport(
           throw err;
         }
 
-        if (!output) {
-          continue;
-        }
-
-        const errors = err.writeErrors;
-        for (const error of errors) {
-          const transformedError = errorToJSON(error);
-          errorCallback?.(transformedError);
-          await writeErrorToLog(output, transformedError);
+        for (const error of err.writeErrors) {
+          errorCallback?.(errorToJSON(error));
         }
       }
     }
@@ -258,13 +234,8 @@ export async function doImport(
         throw err;
       }
 
-      if (output) {
-        const errors = err.writeErrors;
-        for (const error of errors) {
-          const transformedError = errorToJSON(error);
-          errorCallback?.(transformedError);
-          await writeErrorToLog(output, transformedError);
-        }
+      for (const error of err.writeErrors) {
+        errorCallback?.(errorToJSON(error));
       }
     }
   } catch (err: any) {

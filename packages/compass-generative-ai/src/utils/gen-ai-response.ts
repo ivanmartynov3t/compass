@@ -1,16 +1,18 @@
+import type { LanguageModel } from 'ai';
+import { streamText, toUIMessageStream } from 'ai';
+import { getErrorMessage } from '@ai-sdk/provider';
 import { AiChatbotInvalidResponseError } from '../chatbot-errors';
 import { type AiQueryPrompt } from './gen-ai-prompt';
-import type { LanguageModel } from 'ai';
-import { streamText } from 'ai';
 
 export async function getAiQueryResponse(
   model: LanguageModel,
   message: AiQueryPrompt,
-  abortSignal: AbortSignal
+  abortSignal: AbortSignal,
+  threadId: string
 ): Promise<string> {
   const { instructions, requestId, analyticsId, sensitiveStorage } =
     message.metadata;
-  const response = streamText({
+  const result = streamText({
     model,
     messages: [{ role: 'user', content: message.prompt }],
     providerOptions: {
@@ -26,9 +28,14 @@ export async function getAiQueryResponse(
     headers: {
       'X-Client-Request-Id': requestId,
       'X-Assistant-Entrypoint': 'natural-language-to-mql',
+      'X-Client-Thread-Id': threadId,
     },
     abortSignal,
-  }).toUIMessageStream();
+  });
+  const response = toUIMessageStream({
+    stream: result.stream,
+    onError: getErrorMessage,
+  });
   const chunks: string[] = [];
   for await (const value of response) {
     if (value.type === 'text-delta') {

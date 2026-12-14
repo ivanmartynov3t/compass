@@ -4,17 +4,17 @@ import type {
   Document,
   AutoEncryptionOptions,
 } from 'mongodb';
+import parseNamespace from '@mongodb-js/mongodb-ns';
+import _ from 'lodash';
+import { EJSON } from 'bson';
 import type { DataService } from './data-service';
 import type {
   CollectionInfo,
   CollectionInfoNameOnly,
   ListCollectionsOptions,
 } from './run-command';
-import parseNamespace from 'mongodb-ns';
-import _ from 'lodash';
 import type { UnboundDataServiceImplLogger } from './logger';
 import { mongoLogId } from './logger';
-import { EJSON } from 'bson';
 
 /**
  * A list of field paths for a document.
@@ -301,17 +301,22 @@ export class CSFLECollectionTrackerImpl implements CSFLECollectionTracker {
 
   async knownSchemaForCollection(ns: string): Promise<{
     hasSchema: boolean;
-    encryptedFields: CSFLEEncryptedFieldsSetImpl;
+    encryptedFields: CSFLEEncryptedFieldsSet;
   }> {
     const info = await this._fetchCSFLECollectionInfo(ns);
-    const encryptedFields = CSFLEEncryptedFieldsSetImpl.merge(
-      info.clientEnforcedEncryptedFields,
-      info.serverEnforcedEncryptedFields
-    );
-    const hasSchema = !!(
-      info.hasServerSchema || encryptedFields.encryptedFields.length > 0
-    );
-    return { hasSchema, encryptedFields };
+    const { encryptedFields, equalityQueryableEncryptedFields } =
+      CSFLEEncryptedFieldsSetImpl.merge(
+        info.clientEnforcedEncryptedFields,
+        info.serverEnforcedEncryptedFields
+      );
+    const hasSchema = !!(info.hasServerSchema || encryptedFields.length > 0);
+    // Plain data rather than the set itself: the result crosses the
+    // data-service utility boundary, and structured clone drops the set's
+    // getters
+    return {
+      hasSchema,
+      encryptedFields: { encryptedFields, equalityQueryableEncryptedFields },
+    };
   }
 
   _processClientSchemaDefinitions(): void {

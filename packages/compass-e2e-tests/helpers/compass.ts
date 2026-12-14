@@ -1,25 +1,24 @@
-import { inspect } from 'util';
-import { ObjectId, EJSON } from 'bson';
-import { promises as fs, rmdirSync } from 'fs';
+import { inspect, promisify } from 'node:util';
+import { promises as fs, closeSync, rmdirSync } from 'node:fs';
+import os from 'node:os';
+import { execFile } from 'node:child_process';
+import type { ExecFileOptions, ExecFileException } from 'node:child_process';
+import zlib from 'node:zlib';
+import path from 'node:path';
 import type Mocha from 'mocha';
-import os from 'os';
-import { execFile } from 'child_process';
-import type { ExecFileOptions, ExecFileException } from 'child_process';
-import { promisify } from 'util';
-import zlib from 'zlib';
+import { ObjectId, EJSON } from 'bson';
 import { remote } from 'webdriverio';
 import { rebuild } from '@electron/rebuild';
 import type { RebuildOptions } from '@electron/rebuild';
-import { packageCompass } from 'hadron-build';
+import { packageCompass } from '@mongodb-js/hadron-build';
 import { redactConnectionString } from 'mongodb-connection-string-url';
 import { getConnectionTitle } from '@mongodb-js/connection-info';
-export * as Selectors from './selectors.ts';
-export * as Commands from './commands/index.ts';
+import Debug from 'debug';
+import semver from 'semver';
+import treeKill from 'tree-kill';
 import * as Commands from './commands/index.ts';
 import type { CompassBrowser } from './compass-browser.ts';
 import type { LogEntry } from './telemetry.ts';
-import Debug from 'debug';
-import semver from 'semver';
 import { CHROME_STARTUP_FLAGS, CI_FLAGS } from './chrome-startup-flags.ts';
 import {
   DEFAULT_CONNECTIONS_SERVER_INFO,
@@ -29,6 +28,8 @@ import {
   assertTestingWeb,
   isTestingWebAtlasCloud,
   getCloudUrlsFromContext,
+  getAtlasCloudEnvironmentFromContext,
+  COMPASS_WEB_ENTRYPOINT_HOST,
 } from './test-runner-context.ts';
 import {
   MONOREPO_ELECTRON_CHROMIUM_VERSION,
@@ -43,12 +44,12 @@ import {
   DOWNLOADS_PATH,
   MONOREPO_ROOT_PATH,
 } from './test-runner-paths.ts';
-import treeKill from 'tree-kill';
-import path from 'path';
 import { globalFixturesAbortController } from './test-runner-global-fixtures.ts';
 import { dialogOpenLocator } from './dialog-open-locator-strategy.ts';
 import { getExtension } from './redirect-extension.ts';
-import { COMPASS_WEB_ENTRYPOINT_HOST } from './test-runner-context.ts';
+
+export * as Selectors from './selectors.ts';
+export * as Commands from './commands/index.ts';
 
 export {
   getDefaultConnectionStrings,
@@ -104,11 +105,49 @@ export function skipForWeb(
   }
 }
 
+/**
+ * Compass Web hides import/export in browsers that lack the File System Access
+ * API and OPFS. Detect the APIs instead of the browser name so that the tests
+ * start running once a browser ships them, but fail instead of skipping in
+ * Electron and Chrome.
+ */
+export async function skipIfImportExportUnsupported(
+  test: Mocha.Runnable | Mocha.Context,
+  browser: CompassBrowser
+) {
+  const supported = await browser.execute(function () {
+    return (
+      'showSaveFilePicker' in globalThis &&
+      typeof navigator.storage?.getDirectory === 'function'
+    );
+  });
+  if (supported) {
+    return;
+  }
+  // Electron and Chrome ship these APIs, so losing them there is a regression
+  // (e.g. after an Electron upgrade) that a skip would hide.
+  const { browserName = '' } = browser.capabilities as { browserName?: string };
+  if (!isTestingWeb() || /chrom/i.test(browserName)) {
+    throw new Error(
+      `Import/export browser APIs are missing in ${
+        isTestingWeb() ? browserName : 'Electron'
+      }, where they are expected to be supported`
+    );
+  }
+  test.skip();
+}
+
 export const serverSatisfies = (
   semverCondition: string,
   enterpriseExact?: boolean
 ) => {
-  const { version, enterprise } = DEFAULT_CONNECTIONS_SERVER_INFO[0];
+  const serverInfo = DEFAULT_CONNECTIONS_SERVER_INFO[0];
+  if (!serverInfo) {
+    throw new Error(
+      `Cannot check serverSatisfies('${semverCondition}'): MongoDB server info is not available`
+    );
+  }
+  const { version, enterprise } = serverInfo;
   return (
     semver.satisfies(version, semverCondition, {
       includePrerelease: true,
@@ -171,14 +210,6 @@ export class Compass {
   }
 
   async prepare() {
-    for (const [k, v] of Object.entries(Commands)) {
-      this.browser.addCommand(k, (...args) => {
-        // @ts-expect-error really hard to get these exactly right for
-        // typescript, but we know what we're doing
-        return v(this.browser, ...args);
-      });
-    }
-
     // The waitUntil helper will continue running even if we started tests
     // teardown on abort. To work around that, we will override the default
     // method, will short circuit the wait if we aborted, and then throw the
@@ -354,7 +385,10 @@ export class Compass {
         };
       }
     } catch (err) {
-      debug('Failed to update application logs', err);
+      // This is expected whenever the application is already gone, and the
+      // WebDriver error would dump the whole browser object graph if inspected
+      const message = err instanceof Error ? err.message : String(err);
+      debug('Failed to update application logs: %s', message);
     }
     return this.logs;
   }
@@ -474,10 +508,9 @@ export class Compass {
     // coverage
     debug('Writing coverage');
     const coverage: Coverage = await this.browser.execute(async () => {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const mainCoverage = await require('electron').ipcRenderer.invoke(
-        'coverage'
-      );
+      const mainCoverage =
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        await require('electron').ipcRenderer.invoke('coverage');
       return {
         main: JSON.stringify(mainCoverage, null, 4),
         renderer: JSON.stringify((window as any).__coverage__, null, 4),
@@ -713,6 +746,33 @@ async function processCommonOpts({
   };
 }
 
+/**
+ * De-dupe repeated `--flag=value` arguments in place, keeping the last
+ * occurrence (later pushes win over earlier defaults). Only `--flag=value` form
+ * arguments are considered; bare flags and positional arguments are left as-is.
+ */
+function dedupeLastWinsFlags(args: string[]): void {
+  const lastIndexByName = new Map<string, number>();
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (!arg.startsWith('--') || !arg.includes('=')) {
+      continue;
+    }
+    const name = arg.slice(0, arg.indexOf('='));
+    lastIndexByName.set(name, i);
+  }
+
+  const deduped = args.filter((arg, i) => {
+    if (!arg.startsWith('--') || !arg.includes('=')) {
+      return true;
+    }
+    const name = arg.slice(0, arg.indexOf('='));
+    return lastIndexByName.get(name) === i;
+  });
+
+  args.splice(0, args.length, ...deduped);
+}
+
 async function startCompassElectron(
   name: string,
   opts: StartCompassOptions = {}
@@ -747,6 +807,8 @@ async function startCompassElectron(
     chromeArgs.push(...opts.extraSpawnArgs);
   }
 
+  dedupeLastWinsFlags(chromeArgs);
+
   // Electron on Windows interprets its arguments in a weird way where
   // the second positional argument inserted by webdriverio (about:blank)
   // throws it off and won't let it start because it then interprets the first
@@ -767,6 +829,10 @@ async function startCompassElectron(
   if (!process.env.HADRON_AUTO_UPDATE_ENDPOINT_OVERRIDE) {
     process.env.HADRON_PRODUCT_NAME_OVERRIDE = 'MongoDB Compass WebdriverIO';
   }
+  // Driving the Atlas login page (form + consent + redirects against a real
+  // Atlas environment) can take longer than the oidc-plugin's default "open
+  // browser" timeout. Setting this to 0 disable the timeout.
+  process.env.COMPASS_OIDC_OPEN_BROWSER_TIMEOUT_OVERRIDE = String(0);
 
   const options = {
     automationProtocol: 'webdriver' as const,
@@ -849,6 +915,7 @@ async function startCompassElectron(
     }
     throw err;
   }
+  attachCommands(browser);
 
   const compass = new Compass(name, browser, {
     mode: 'electron',
@@ -871,17 +938,12 @@ export type StoredAtlasCloudCookies = {
   expirationDate: number;
 }[];
 
-export async function startBrowser(
-  name: string,
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  opts: StartCompassOptions = {}
-) {
-  assertTestingWeb(context);
+export async function createExternalBrowser(firstRun: boolean = true) {
+  const { webdriverOptions, wdioOptions } = await processCommonOpts({
+    firstRun,
+  });
 
-  runCounter++;
-  const { webdriverOptions, wdioOptions } = await processCommonOpts();
-
-  const browserName = context.browserName as 'chrome' | 'firefox';
+  const browserName = (context.browserName as 'chrome' | 'firefox') ?? 'chrome';
   const redirectExtension = isTestingWebAtlasCloud(context)
     ? await (async () => {
         return getExtension(
@@ -950,6 +1012,39 @@ export async function startBrowser(
   debug(JSON.stringify(options, null, 2));
 
   const browser = (await remote(options)) as CompassBrowser;
+  if (isTestingWebAtlasCloud(context)) {
+    // In firefox extension needs to be loaded via special Gecko command and
+    // should be provided as a base64 string with compressed extension
+    if (browserName === 'firefox') {
+      await browser.installAddOn(redirectExtension!.extension, true);
+    }
+  }
+
+  attachCommands(browser);
+
+  return browser;
+}
+
+function attachCommands(browser: CompassBrowser) {
+  const commands = Commands as Record<
+    string,
+    (browser: CompassBrowser, ...args: unknown[]) => unknown
+  >;
+  for (const [name, command] of Object.entries(commands)) {
+    browser.addCommand(name, (...args: unknown[]) => command(browser, ...args));
+  }
+}
+
+export async function startBrowser(
+  name: string,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  opts: StartCompassOptions = {}
+) {
+  assertTestingWeb(context);
+
+  runCounter++;
+
+  const browser = await createExternalBrowser();
 
   const compass = new Compass(name, browser, {
     mode: 'web',
@@ -958,14 +1053,6 @@ export async function startBrowser(
   });
 
   await compass.prepare();
-
-  if (isTestingWebAtlasCloud(context)) {
-    // In firefox extension needs to be loaded via special Gecko command and
-    // should be provided as a base64 string with compressed extension
-    if (browserName === 'firefox') {
-      await browser.installAddOn(redirectExtension!.extension, true);
-    }
-  }
 
   return compass;
 }
@@ -1157,7 +1244,8 @@ export async function init(
   if (isTestingWebAtlasCloud(context)) {
     await browser.signInToAtlas(
       context.atlasCloudUsername,
-      context.atlasCloudPassword
+      context.atlasCloudPassword,
+      getAtlasCloudEnvironmentFromContext(context)
     );
 
     // Disable temporary marketing modal before proceeding
@@ -1318,6 +1406,16 @@ const SENSITIVE_ENV_VARS = [
   'E2E_TESTS_ATLAS_IAM_ACCESS_KEY_ID',
   'E2E_TESTS_ATLAS_IAM_SECRET_ACCESS_KEY',
 ];
+
+let webdriverTraceFd: number | undefined;
+
+export function closeWebdriverTrace(): void {
+  if (webdriverTraceFd === undefined) {
+    return;
+  }
+  closeSync(webdriverTraceFd);
+  webdriverTraceFd = undefined;
+}
 
 function redact(value: string): string {
   for (const field of SENSITIVE_ENV_VARS) {

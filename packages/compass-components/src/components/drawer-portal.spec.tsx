@@ -5,6 +5,8 @@ import {
   userEvent,
   waitFor,
 } from '@mongodb-js/testing-library-compass';
+import { expect } from 'chai';
+import sinon from 'sinon';
 import {
   DrawerContentProvider,
   DrawerSection,
@@ -12,8 +14,6 @@ import {
   useDrawerState,
   useDrawerActions,
 } from './drawer-portal';
-import { expect } from 'chai';
-import sinon from 'sinon';
 
 describe('DrawerSection', function () {
   it('renders DrawerSection in the portal and updates the content when it updates', async function () {
@@ -132,9 +132,9 @@ describe('DrawerSection', function () {
       expect(screen.queryByText('This is section 1')).not.to.exist;
       expect(screen.queryByText('This is section 2')).not.to.exist;
       expect(screen.queryByText('This is section 3')).not.to.exist;
+      expect(onDrawerSectionHideSpy).to.have.been.calledOnceWith('section-1');
     });
 
-    expect(onDrawerSectionHideSpy).to.have.been.calledOnceWith('section-1');
     expect(onDrawerSectionOpenSpy).to.not.have.been.called;
     onDrawerSectionOpenSpy.resetHistory();
     onDrawerSectionHideSpy.resetHistory();
@@ -297,11 +297,11 @@ describe('DrawerSection', function () {
     await waitFor(() => {
       expect(screen.getByTestId('drawer-state')).to.have.text('closed');
       expect(screen.queryByText('This is the controlled section')).not.to.exist;
+      expect(onDrawerSectionHideSpy).to.have.been.calledOnceWith(
+        'controlled-section'
+      );
     });
 
-    expect(onDrawerSectionHideSpy).to.have.been.calledOnceWith(
-      'controlled-section'
-    );
     expect(onDrawerSectionOpenSpy).to.not.have.been.called;
   });
 
@@ -536,7 +536,9 @@ describe('DrawerSection', function () {
       });
 
       // Try to close programmatically
-      userEvent.click(screen.getByTestId('close-btn'));
+      userEvent.click(
+        screen.getByRole('button', { name: 'Close programmatically' })
+      );
 
       // Callback should have been called
       await waitFor(() => {
@@ -582,7 +584,9 @@ describe('DrawerSection', function () {
       });
 
       // Try to close programmatically
-      userEvent.click(screen.getByTestId('close-btn'));
+      userEvent.click(
+        screen.getByRole('button', { name: 'Close programmatically' })
+      );
 
       // Callback should have been called and drawer should close
       await waitFor(() => {
@@ -637,7 +641,9 @@ describe('DrawerSection', function () {
       });
 
       // Try to switch programmatically
-      userEvent.click(screen.getByTestId('switch-btn'));
+      userEvent.click(
+        screen.getByRole('button', { name: 'Switch programmatically' })
+      );
 
       // Callback should have been called
       await waitFor(() => {
@@ -695,7 +701,9 @@ describe('DrawerSection', function () {
       });
 
       // Try to switch programmatically
-      userEvent.click(screen.getByTestId('switch-btn'));
+      userEvent.click(
+        screen.getByRole('button', { name: 'Switch programmatically' })
+      );
 
       // Callback should have been called and switch should happen
       await waitFor(() => {
@@ -825,7 +833,9 @@ describe('DrawerSection', function () {
       });
 
       // Try to close programmatically
-      userEvent.click(screen.getByTestId('close-btn'));
+      userEvent.click(
+        screen.getByRole('button', { name: 'Close programmatically' })
+      );
 
       // Callback should have been called and drawer should close (error is caught)
       await waitFor(() => {
@@ -882,7 +892,9 @@ describe('DrawerSection', function () {
       });
 
       // Try to switch programmatically
-      userEvent.click(screen.getByTestId('switch-btn'));
+      userEvent.click(
+        screen.getByRole('button', { name: 'Switch programmatically' })
+      );
 
       // Callback should have been called and switch should happen (error is caught)
       await waitFor(() => {
@@ -931,15 +943,21 @@ describe('DrawerSection', function () {
       });
 
       // First close attempt
-      userEvent.click(screen.getByTestId('close-btn'));
+      userEvent.click(
+        screen.getByRole('button', { name: 'Close programmatically' })
+      );
 
       await waitFor(() => {
         expect(beforeSectionHideSpy).to.have.been.calledOnce;
       });
 
       // Second close attempt while first is still pending
-      userEvent.click(screen.getByTestId('close-btn'));
-      userEvent.click(screen.getByTestId('close-btn'));
+      userEvent.click(
+        screen.getByRole('button', { name: 'Close programmatically' })
+      );
+      userEvent.click(
+        screen.getByRole('button', { name: 'Close programmatically' })
+      );
 
       // Should still only be called once (concurrent calls are ignored)
       expect(beforeSectionHideSpy).to.have.been.calledOnce;
@@ -1001,15 +1019,21 @@ describe('DrawerSection', function () {
       });
 
       // First switch attempt
-      userEvent.click(screen.getByTestId('switch-btn'));
+      userEvent.click(
+        screen.getByRole('button', { name: 'Switch programmatically' })
+      );
 
       await waitFor(() => {
         expect(beforeSectionHideSpy).to.have.been.calledOnce;
       });
 
       // Second switch attempt while first is still pending
-      userEvent.click(screen.getByTestId('switch-btn'));
-      userEvent.click(screen.getByTestId('switch-btn'));
+      userEvent.click(
+        screen.getByRole('button', { name: 'Switch programmatically' })
+      );
+      userEvent.click(
+        screen.getByRole('button', { name: 'Switch programmatically' })
+      );
 
       // Should still only be called once (concurrent calls are ignored)
       expect(beforeSectionHideSpy).to.have.been.calledOnce;

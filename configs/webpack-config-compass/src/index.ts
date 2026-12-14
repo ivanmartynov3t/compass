@@ -1,3 +1,5 @@
+import path from 'node:path';
+import { builtinModules } from 'node:module';
 import {
   type ResolveOptions,
   type WebpackPluginInstance,
@@ -9,9 +11,8 @@ import ReactRefreshWebpackPlugin from '@pmmmwh/react-refresh-webpack-plugin';
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-expect-error no types exist for this library
 import DuplicatePackageCheckerPlugin from '@cerner/duplicate-package-checker-webpack-plugin';
-import path from 'path';
-import { builtinModules } from 'module';
 import { BundleAnalyzerPlugin } from 'webpack-bundle-analyzer';
+import MiniCssExtractPlugin from 'mini-css-extract-plugin';
 import { WebpackPluginStartElectron } from './webpack-plugin-start-electron';
 import type { ConfigArgs, WebpackConfig } from './args';
 import {
@@ -40,7 +41,6 @@ import {
 } from './util';
 import { sharedExternals, pluginExternals } from './externals';
 import { WebpackPluginMulticompilerProgress } from './webpack-plugin-multicompiler-progress';
-import MiniCssExtractPlugin from 'mini-css-extract-plugin';
 
 const sharedIgnoreWarnings: NonNullable<Configuration['ignoreWarnings']> = [
   // Usually caused by published d.ts files pointing to non-existent ts files in
@@ -51,9 +51,6 @@ const sharedIgnoreWarnings: NonNullable<Configuration['ignoreWarnings']> = [
   /the request of a dependency is an expression/,
   // Optional, platform-specific dependencies (mostly from driver)
   /Module not found.+?(mongo_crypt_v1.(dll|so|dylib)|@mongodb-js\/zstd|aws-crt|gcp-metadata)/,
-  // Optional, comes from emotion trying to (safely) use react apis that we
-  // don't have in React 17
-  /export 'useInsertionEffect'/,
   // Source map format that webpack can't resolve
   /Failed to parse source map: 'umd:/,
 ];
@@ -117,6 +114,12 @@ const sharedResolveOptions = (
       // Some lg test helpers that are getting bundled due to re-exporting from
       // the actual component packages, never needed in the webpack bundles
       '@lg-tools/test-harnesses': false,
+
+      // Only used by @via-ds/components' code block for GraphQL syntax
+      // highlighting, which we don't use. It is also imported through
+      // extensionless subpaths of a package without an `exports` map, which
+      // webpack refuses to resolve in strict ESM.
+      'graphql-language-service': false,
     },
     modules: [
       // This allows us to find the packages that are not hoisted to the root of
@@ -215,7 +218,7 @@ export function createElectronMainConfig(
             new BundleAnalyzerPlugin({
               logLevel: 'silent',
               analyzerPort: 'auto',
-            }) as unknown as WebpackPluginInstance,
+            }),
 
             new DuplicatePackageCheckerPlugin(),
           ],
@@ -257,6 +260,19 @@ export function createElectronRendererConfig(
         imageLoader(opts),
         sharedObjectLoader(opts),
         sourceLoader(opts),
+        // The renderer has full Node.js access, but the `electron-renderer`
+        // target enables the `browser` export condition, which makes the AWS
+        // SDK pick browser builds that stub out or break node-only code paths
+        // (`parseKnownFiles`, `emitWarningIfUnsupportedVersion`, response
+        // streams) and fail MONGODB-AWS auth. Resolve requests made from the
+        // driver and the SDK without it; other packages (e.g. OIDC) still rely
+        // on the `browser` condition. See COMPASS-11097 and COMPASS-11164.
+        {
+          test: /[\\/]node_modules[\\/](mongodb|@aws-sdk|@smithy)[\\/]/,
+          resolve: {
+            conditionNames: ['webpack', 'node', 'import', 'require', 'module'],
+          },
+        },
       ],
       parser: {
         javascript: {
@@ -342,7 +358,7 @@ export function createElectronRendererConfig(
                   // Plugin types are not matching Webpack 5, but they work
                   new ReactRefreshWebpackPlugin({
                     overlay: process.env.DISABLE_DEVSERVER_OVERLAY !== 'true',
-                  }) as unknown as WebpackPluginInstance,
+                  }),
                 ]
               : []
           ),
@@ -355,7 +371,7 @@ export function createElectronRendererConfig(
             new BundleAnalyzerPlugin({
               logLevel: 'silent',
               analyzerPort: 'auto',
-            }) as unknown as WebpackPluginInstance,
+            }),
 
             new DuplicatePackageCheckerPlugin(),
           ],
@@ -433,16 +449,16 @@ export function createWebConfig(args: Partial<ConfigArgs>): WebpackConfig {
             }) as unknown as WebpackPluginInstance,
           ]
         : opts.analyze
-        ? [
-            // Plugin types are not matching Webpack 5, but they work
-            new BundleAnalyzerPlugin({
-              logLevel: 'silent',
-              analyzerPort: 'auto',
-            }) as unknown as WebpackPluginInstance,
+          ? [
+              // Plugin types are not matching Webpack 5, but they work
+              new BundleAnalyzerPlugin({
+                logLevel: 'silent',
+                analyzerPort: 'auto',
+              }) as unknown as WebpackPluginInstance,
 
-            new DuplicatePackageCheckerPlugin(),
-          ]
-        : []),
+              new DuplicatePackageCheckerPlugin(),
+            ]
+          : []),
     ],
   };
 }

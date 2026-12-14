@@ -1,60 +1,175 @@
 import React, { useMemo } from 'react';
-import type { TypeCastMap } from 'hadron-type-checker';
+import type { TypeCastMap } from '@mongodb-js/hadron-type-checker';
 import {
   uuidHexToString,
   reverseJavaUUIDBytes,
   reverseCSharpUUIDBytes,
-} from 'hadron-type-checker';
+  isBsonValue,
+} from '@mongodb-js/hadron-type-checker';
 import { Binary } from 'bson';
 import type { DBRef } from 'bson';
-import { toJSString } from 'mongodb-query-parser';
-import { Icon, Link } from './leafygreen';
 import { spacing } from '@leafygreen-ui/tokens';
 import { css, cx } from '@leafygreen-ui/emotion';
+import { Icon, Link } from './leafygreen';
 import {
+  bsonValueDisplayVar,
   useBsonThemeStyles,
   wrapValueWithBsonLabel,
 } from './document-list/bson-utils';
 import { useBSONDisplayOptions } from './document-list/bson-display-options-context';
 import { DateWithTimezoneHint } from './document-list/date-with-timezone-hint';
 
-type ValueProps =
-  | {
-      [type in keyof TypeCastMap]: { type: type; value: TypeCastMap[type] };
-    }[keyof TypeCastMap]
-  | { type: 'DBRef'; value: DBRef };
+type ValueTypeMap = TypeCastMap & { DBRef: DBRef };
+
+type ValueTypes = keyof ValueTypeMap;
+
+/**
+ * ValueProps external interface is meant to provide a correlation between type
+ * and the type of value.
+ *
+ * So `T` is used to capture the type name and pick the corresponding type
+ * out of ValueTypeMap.
+ *
+ * @example
+ * ```ts
+ * function x<T extends ValueTypes>(props: ValueProps<T>) {}
+ * x({ type: 'String', value: 'example' });
+ * x({ type: 'Decimal128', value: 'test' }); // Error
+ * ```
+ */
+type ValueProps<T extends ValueTypes = ValueTypes> = {
+  type: T;
+  value: ValueTypeMap[T];
+};
+
+/**
+ * Once the props are inside the component, `type` should
+ * be able to provide narrowing to select the type of value.
+ * This requires a discriminated union of each possible combination of
+ * type name and value type.
+ *
+ * ex.
+ * DiscriminatedValueProps =
+ *   | { type: 'String', value: string }
+ *   | { type: 'Date', value: Date } ... etc.
+ */
+type DiscriminatedValueProps = { [T in ValueTypes]: ValueProps<T> }[ValueTypes];
+
+type PropsByValueType<V extends ValueTypes> = Omit<
+  Extract<DiscriminatedValueProps, { type: V }>,
+  'type'
+>;
 
 function truncate(str: string, length = 70): string {
   const truncated = str.slice(0, length);
   return length < str.length ? `${truncated}…` : str;
 }
 
-type ValueTypes = ValueProps['type'];
-
-type PropsByValueType<V extends ValueTypes> = Omit<
-  Extract<ValueProps, { type: V }>,
-  'type'
->;
+function truncateLines(str: string, lines = 3): string {
+  let index = -1;
+  for (let i = 0; i < lines; i++) {
+    const next = str.indexOf('\n', index + 1);
+    if (next === -1) return str;
+    index = next;
+  }
+  return `${str.slice(0, index)}…`;
+}
 
 const bsonValue = css({
+  display: `var(${bsonValueDisplayVar}, block)`,
   whiteSpace: 'nowrap',
   overflow: 'hidden',
   textOverflow: 'ellipsis',
 });
 
-const bsonValuePrewrap = css({
-  whiteSpace: 'pre-wrap',
+const bidiIsolate = css({
+  unicodeBidi: 'isolate',
 });
 
+/**
+ * Inspecting a BSON type is made up of the actual value
+ * and the bounding string that provides context for the value.
+ *
+ * @example
+ * ```ts
+ * {
+ *   string: "abc",
+ *   symbol: BSONSymbol('abc')
+ * }
+ * ```
+ *
+ * - The value of string is 'a', 'b', and 'c' while its bounding is double quotes.
+ * - The value of symbol is also 'abc' but the bounding is "Symbol('" and "')".
+ *
+ * This class provides the abstraction necessary to carefully represent value data
+ * without permitting it to effect the rendering of the bounding context.
+ */
+class Inspectable {
+  readonly title: string;
+  readonly children: React.ReactNode[];
+  constructor(title: string, children: React.ReactNode[]) {
+    this.title = title;
+    this.children = children;
+  }
+
+  /**
+   * A tagged template literal helper.
+   * This assumed that any literal strings that surround an interpolated value
+   * are the bounding context and the interpolated value is the value data.
+   *
+   * @example
+   * ```ts
+   * Inspect.text`Code('${codeString}')`
+   * ```
+   */
+  static text(
+    strings: TemplateStringsArray,
+    ...values: (string | Inspectable)[]
+  ): Inspectable {
+    let title = '';
+    const children: React.ReactNode[] = [];
+    for (const [index, literal] of strings.entries()) {
+      title += literal;
+      children.push(literal);
+      const value = values[index];
+      if (value instanceof Inspectable) {
+        title += value.title;
+        children.push(...value.children);
+      } else if (value) {
+        title += value;
+        children.push(<span className={bidiIsolate}>{value}</span>);
+      }
+    }
+    return new Inspectable(title, children);
+  }
+}
+
+const InspectableValue: React.FunctionComponent<{
+  type: ValueTypes;
+  value: Inspectable;
+}> = ({ type, value }) => {
+  return (
+    <BSONValueContainer type={type} title={value.title}>
+      {React.Children.toArray(value.children)}
+    </BSONValueContainer>
+  );
+};
+
+const bsonValuePrewrap = css({
+  whiteSpace: 'pre',
+});
+
+// A span so that it stays valid markup whatever `bsonValueDisplayVar` resolves
+// the display to, including inside the inline document list layout.
 export const BSONValueContainer: React.FunctionComponent<
-  React.HTMLProps<HTMLDivElement> & {
+  React.HTMLProps<HTMLSpanElement> & {
     type?: ValueTypes;
   }
 > = ({ type, children, className, ...props }) => {
   const bsonStyles = useBsonThemeStyles(type);
 
   return (
-    <div
+    <span
       {...props}
       className={cx(
         className,
@@ -67,7 +182,7 @@ export const BSONValueContainer: React.FunctionComponent<
       style={bsonStyles}
     >
       {children}
-    </div>
+    </span>
   );
 };
 
@@ -329,22 +444,15 @@ const BinaryValue: React.FunctionComponent<PropsByValueType<'Binary'>> = ({
 const CodeValue: React.FunctionComponent<PropsByValueType<'Code'>> = ({
   value,
 }) => {
-  const stringifiedValue = useMemo(() => {
-    return `Code('${String(value.code)}'${
-      value.scope ? `, ${JSON.stringify(value.scope)}` : ''
-    })`;
+  const display = useMemo(() => {
+    const scope = value.scope
+      ? Inspectable.text`, ${JSON.stringify(value.scope)}`
+      : '';
+    return Inspectable.text`Code('${String(value.code)}'${scope})`;
   }, [value.code, value.scope]);
 
-  return (
-    <BSONValueContainer type="Code" title={stringifiedValue}>
-      {stringifiedValue}
-    </BSONValueContainer>
-  );
+  return <InspectableValue type="Code" value={display} />;
 };
-
-const dateBsonValueStyles = css({
-  display: 'inline',
-});
 
 const DateValue: React.FunctionComponent<PropsByValueType<'Date'>> = ({
   value,
@@ -359,11 +467,7 @@ const DateValue: React.FunctionComponent<PropsByValueType<'Date'>> = ({
 
   return (
     <DateWithTimezoneHint value={value}>
-      <BSONValueContainer
-        className={dateBsonValueStyles}
-        type="Date"
-        title={stringifiedValue}
-      >
+      <BSONValueContainer type="Date" title={stringifiedValue}>
         {wrapValueWithBsonLabel('Date', stringifiedValue)}
       </BSONValueContainer>
     </DateWithTimezoneHint>
@@ -389,33 +493,21 @@ const NumberValue: React.FunctionComponent<
 const StringValue: React.FunctionComponent<PropsByValueType<'String'>> = ({
   value,
 }) => {
-  const truncatedValue = useMemo(() => {
-    return truncate(value, 70);
+  const display = useMemo(() => {
+    return Inspectable.text`"${truncateLines(truncate(value, 1000))}"`;
   }, [value]);
 
-  const truncatedValueForTitle = useMemo(() => {
-    return truncate(value, 1000);
-  }, [value]);
-
-  return (
-    <BSONValueContainer type="String" title={truncatedValueForTitle}>
-      &quot;{truncatedValue}&quot;
-    </BSONValueContainer>
-  );
+  return <InspectableValue type="String" value={display} />;
 };
 
 const RegExpValue: React.FunctionComponent<PropsByValueType<'BSONRegExp'>> = ({
   value,
 }) => {
-  const stringifiedValue = useMemo(() => {
-    return `/${value.pattern}/${value.options}`;
+  const display = useMemo(() => {
+    return Inspectable.text`/${value.pattern}/${value.options}`;
   }, [value.pattern, value.options]);
 
-  return (
-    <BSONValueContainer type="BSONRegExp" title={stringifiedValue}>
-      {stringifiedValue}
-    </BSONValueContainer>
-  );
+  return <InspectableValue type="BSONRegExp" value={display} />;
 };
 
 const TimestampValue: React.FunctionComponent<
@@ -446,32 +538,59 @@ const KeyValue: React.FunctionComponent<{
   );
 };
 
+function stringifyValue(value: unknown): string {
+  if (value === undefined) {
+    return 'undefined';
+  }
+  if (isBsonValue(value)) {
+    return value.inspect().replace(/^new /, '');
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map(stringifyValue).join(',')}]`;
+  }
+  if (value !== null && typeof value === 'object') {
+    return `{${Object.entries(value)
+      .map(([k, v]) => `${JSON.stringify(k)}:${stringifyValue(v)}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+// Any DBRef part can hold strings: $ref and $db are strings, $id and extra
+// fields can be any value.
+function dbRefArg(value: unknown): Inspectable {
+  return typeof value === 'string'
+    ? Inspectable.text`"${value}"`
+    : Inspectable.text`${stringifyValue(value)}`;
+}
+
 const DBRefValue: React.FunctionComponent<PropsByValueType<'DBRef'>> = ({
   value,
 }) => {
-  const stringifiedValue = useMemo(() => {
-    return toJSString(value, 0);
+  const display = useMemo(() => {
+    const args = [dbRefArg(value.collection), dbRefArg(value.oid)];
+    const hasFields = Object.keys(value.fields ?? {}).length > 0;
+    if (value.db || hasFields) {
+      args.push(dbRefArg(value.db));
+    }
+    if (hasFields) {
+      args.push(dbRefArg(value.fields));
+    }
+    const joined = args.reduce((acc, arg) => Inspectable.text`${acc}, ${arg}`);
+    return Inspectable.text`DBRef(${joined})`;
   }, [value]);
 
-  return (
-    <BSONValueContainer type="DBRef" title={stringifiedValue}>
-      {stringifiedValue}
-    </BSONValueContainer>
-  );
+  return <InspectableValue type="DBRef" value={display} />;
 };
 
 const SymbolValue: React.FunctionComponent<PropsByValueType<'BSONSymbol'>> = ({
   value,
 }) => {
-  const stringifiedValue = useMemo(() => {
-    return `Symbol('${String(value)}')`;
+  const display = useMemo(() => {
+    return Inspectable.text`Symbol('${String(value)}')`;
   }, [value]);
 
-  return (
-    <BSONValueContainer type="BSONSymbol" title={stringifiedValue}>
-      {stringifiedValue}
-    </BSONValueContainer>
-  );
+  return <InspectableValue type="BSONSymbol" value={display} />;
 };
 
 const UnknownValue: React.FunctionComponent<{
@@ -518,7 +637,8 @@ const ObjectValue: React.FunctionComponent<PropsByValueType<'Object'>> = ({
   );
 };
 
-const BSONValue: React.FunctionComponent<ValueProps> = (props) => {
+function BSONValue<T extends ValueTypes>(genericProps: ValueProps<T>) {
+  const props = genericProps as DiscriminatedValueProps;
   switch (props.type) {
     case 'ObjectId':
       return <ObjectIdValue value={props.value}></ObjectIdValue>;
@@ -570,6 +690,6 @@ const BSONValue: React.FunctionComponent<ValueProps> = (props) => {
         <UnknownValue type={props.type} value={props.value}></UnknownValue>
       );
   }
-};
+}
 
 export default BSONValue;

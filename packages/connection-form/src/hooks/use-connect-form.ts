@@ -1,5 +1,5 @@
 import { useReducer, type Dispatch, useCallback, useEffect } from 'react';
-import type { ConnectionOptions } from 'mongodb-data-service';
+import type { ConnectionOptions } from '@mongodb-js/mongodb-data-service';
 import type { ConnectionInfo } from '@mongodb-js/connection-info';
 import type {
   MongoClientOptions,
@@ -9,6 +9,8 @@ import type {
 import { cloneDeep, isEqual } from 'lodash';
 import type ConnectionStringUrl from 'mongodb-connection-string-url';
 
+import ConnectionString from 'mongodb-connection-string-url';
+import { isAtlas } from '@mongodb-js/mongodb-build-info';
 import type {
   ConnectionFormError,
   ConnectionFormWarning,
@@ -29,6 +31,8 @@ import type {
   UpdateTlsOptionAction,
 } from '../utils/tls-handler';
 import { handleUpdateTls, handleUpdateTlsOption } from '../utils/tls-handler';
+import type { UpdateReadPreferenceAction } from '../utils/read-preference-handler';
+import { handleUpdateReadPreference } from '../utils/read-preference-handler';
 import type {
   UpdateAuthMechanismAction,
   UpdatePasswordAction,
@@ -71,8 +75,6 @@ import type { UpdateOIDCAction } from '../utils/oidc-handler';
 import { setAppNameParamIfMissing } from '../utils/set-app-name-if-missing';
 import { applyForceConnectionOptions } from '../utils/force-connection-options';
 import { useConnectionFormSetting } from './use-connect-form-settings';
-import ConnectionString from 'mongodb-connection-string-url';
-import { isAtlas } from 'mongodb-build-info';
 
 export type ConnectionPersonalizationOptions = {
   name: string;
@@ -89,6 +91,10 @@ export interface ConnectFormState {
   isDirty: boolean;
   allowEditingIfProtected: boolean;
   personalizationOptions: ConnectionPersonalizationOptions;
+  // Not part of ConnectionInfo: folder assignment is stored separately
+  // (see connection-storage/folder.ts), so it isn't carried by
+  // personalizationOptions and is applied by the caller after save.
+  folderId: string | null;
 }
 
 type Action =
@@ -103,6 +109,10 @@ type Action =
   | {
       type: 'set-form-errors';
       errors: ConnectionFormError[];
+    }
+  | {
+      type: 'set-connection-folder';
+      folderId: string | null;
     };
 
 function connectFormReducer(
@@ -124,6 +134,11 @@ function connectFormReducer(
       return {
         ...state,
         errors: action.errors,
+      };
+    case 'set-connection-folder':
+      return {
+        ...state,
+        folderId: action.folderId,
       };
   }
 }
@@ -180,6 +195,7 @@ type ConnectionFormFieldActions =
       type: 'delete-search-param';
       key: keyof MongoClientOptions;
     }
+  | UpdateReadPreferenceAction
   | {
       type: 'update-auth-mechanism-property';
       key: keyof AuthMechanismProperties & string;
@@ -236,7 +252,8 @@ function parseConnectionString(
 }
 
 function buildStateFromConnectionInfo(
-  initialConnectionInfo: ConnectionInfo
+  initialConnectionInfo: ConnectionInfo,
+  initialFolderId: string | null = null
 ): ConnectFormState {
   const [, errors] = parseConnectionString(
     initialConnectionInfo.connectionOptions.connectionString
@@ -268,10 +285,11 @@ function buildStateFromConnectionInfo(
       : validateConnectionOptionsWarnings(
           initialConnectionInfo.connectionOptions
         ),
-    connectionOptions: adjustCSFLEParams(
-      cloneDeep(initialConnectionInfo.connectionOptions)
-    ),
+    // Encrypted field maps keep their raw text here, they are parsed (which
+    // is async) when saving or connecting
+    connectionOptions: cloneDeep(initialConnectionInfo.connectionOptions),
     isDirty: false,
+    folderId: initialFolderId,
     personalizationOptions: {
       color: initialConnectionInfo.favorite?.color || undefined,
       name: initialConnectionInfo.favorite?.name || '',
@@ -490,6 +508,13 @@ export function handleConnectionFormFieldUpdate(
     }
     case 'update-tls-option': {
       return handleUpdateTlsOption({
+        action,
+        connectionStringUrl: parsedConnectionStringUrl,
+        connectionOptions: currentConnectionOptions,
+      });
+    }
+    case 'update-read-preference': {
+      return handleUpdateReadPreference({
         action,
         connectionStringUrl: parsedConnectionStringUrl,
         connectionOptions: currentConnectionOptions,
@@ -714,16 +739,21 @@ export function handleConnectionFormFieldUpdate(
 
 export function useConnectForm(
   initialConnectionInfo: ConnectionInfo,
-  connectionErrorMessage?: string | null
+  connectionErrorMessage?: string | null,
+  initialFolderId: string | null = null
 ): [
   ConnectFormState,
   {
     updateConnectionFormField: UpdateConnectionFormField;
     setErrors: (errors: ConnectionFormError[]) => void;
     setEnableEditingConnectionString: (enableEditing: boolean) => void;
-  }
+    setFolderId: (folderId: string | null) => void;
+  },
 ] {
-  const derivedFormState = buildStateFromConnectionInfo(initialConnectionInfo);
+  const derivedFormState = buildStateFromConnectionInfo(
+    initialConnectionInfo,
+    initialFolderId
+  );
   const initialFormState: ConnectFormState = {
     ...derivedFormState,
     enableEditingConnectionString:
@@ -749,6 +779,13 @@ export function useConnectForm(
     },
     []
   );
+
+  const setFolderId = useCallback((folderId: string | null) => {
+    dispatch({
+      type: 'set-connection-folder',
+      folderId,
+    });
+  }, []);
 
   const updateConnectionFormField = useCallback(
     (action: ConnectionFormFieldActions) => {
@@ -780,6 +817,7 @@ export function useConnectForm(
   setInitialState({
     connectionErrorMessage,
     initialConnectionInfo,
+    initialFolderId,
     setErrors,
     dispatch,
   });
@@ -790,6 +828,7 @@ export function useConnectForm(
       updateConnectionFormField,
       setEnableEditingConnectionString,
       setErrors,
+      setFolderId,
     },
   ];
 }
@@ -797,11 +836,13 @@ export function useConnectForm(
 function setInitialState({
   connectionErrorMessage,
   initialConnectionInfo,
+  initialFolderId,
   setErrors,
   dispatch,
 }: {
   connectionErrorMessage: string | null | undefined;
   initialConnectionInfo: ConnectionInfo;
+  initialFolderId: string | null;
   setErrors: (errors: ConnectionFormError[]) => void;
   dispatch: Dispatch<Action>;
 }) {
@@ -820,7 +861,8 @@ function setInitialState({
       allowEditingIfProtected,
       enableEditingConnectionString,
       personalizationOptions,
-    } = buildStateFromConnectionInfo(initialConnectionInfo);
+      folderId,
+    } = buildStateFromConnectionInfo(initialConnectionInfo, initialFolderId);
 
     dispatch({
       type: 'set-connection-form-state',
@@ -834,9 +876,14 @@ function setInitialState({
         isDirty: false,
         allowEditingIfProtected,
         personalizationOptions,
+        folderId,
       },
     });
-  }, [initialConnectionInfo, protectConnectionStringsForNewConnections]);
+  }, [
+    initialConnectionInfo,
+    initialFolderId,
+    protectConnectionStringsForNewConnections,
+  ]);
 
   useEffect(() => {
     if (connectionErrorMessage) {
@@ -845,7 +892,7 @@ function setInitialState({
   }, [setErrors, connectionErrorMessage]);
 }
 
-export function adjustConnectionOptionsBeforeConnect({
+export async function adjustConnectionOptionsBeforeConnect({
   connectionOptions,
   connectionId,
   defaultAppName,
@@ -864,11 +911,11 @@ export function adjustConnectionOptionsBeforeConnect({
     telemetryAnonymousId?: string;
     forceConnectionOptions: [string, string][];
   };
-}): ConnectionOptions {
+}): Promise<ConnectionOptions> {
+  connectionOptions = await adjustCSFLEParams(connectionOptions);
   const transformers: ((
     connectionOptions: Readonly<ConnectionOptions>
   ) => ConnectionOptions)[] = [
-    adjustCSFLEParams,
     unsetFleOptionsIfEmptyAutoEncryption,
     setAppNameParamIfMissing({
       defaultAppName,

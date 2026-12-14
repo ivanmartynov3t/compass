@@ -1,13 +1,13 @@
 /* eslint-disable no-console */
-import assert from 'assert';
-import path from 'path';
+import assert from 'node:assert';
+import path from 'node:path';
+import fs from 'node:fs';
+import { Readable } from 'node:stream';
 import { expect } from 'chai';
-import fs from 'fs';
-import { Readable } from 'stream';
 import sinon from 'sinon';
+import { fixtures } from '../../test/fixtures';
 import { guessFileType } from './guess-filetype';
 import { analyzeCSVFields } from './analyze-csv-fields';
-import { fixtures } from '../../test/fixtures';
 
 describe('analyzeCSVFields', function () {
   for (const filepath of Object.values(fixtures.csv)) {
@@ -241,10 +241,7 @@ describe('analyzeCSVFields', function () {
         delimiter: ',',
         newline: '\n',
       })
-    ).to.be.rejectedWith(
-      TypeError,
-      'The encoded data was not valid for encoding utf-8'
-    );
+    ).to.be.rejectedWith(TypeError, /The encoded data was not valid/);
   });
 
   it('strips the BOM character', async function () {

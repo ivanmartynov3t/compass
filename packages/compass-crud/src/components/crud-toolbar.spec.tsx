@@ -5,18 +5,12 @@ import {
   screen,
   within,
   userEvent,
-  renderWithConnections,
   waitFor,
 } from '@mongodb-js/testing-library-compass';
-import type { PreferencesAccess } from 'compass-preferences-model';
-import { createSandboxFromDefaultPreferences } from 'compass-preferences-model';
-import { CrudToolbar } from './crud-toolbar';
+import type { PreferencesAccess } from '@mongodb-js/compass-preferences-model';
+import { createSandboxFromDefaultPreferences } from '@mongodb-js/compass-preferences-model';
 import { renderWithQueryBar } from '../../test/render-with-query-bar';
-import { CompassExperimentationProvider } from '@mongodb-js/compass-telemetry';
-import {
-  ExperimentTestGroups,
-  ExperimentTestNames,
-} from '@mongodb-js/compass-telemetry/provider';
+import { CrudToolbar } from './crud-toolbar';
 
 const noop = () => {
   /* noop */
@@ -105,7 +99,7 @@ describe('CrudToolbar Component', function () {
     });
 
     expect(getPageSpy.called).to.be.false;
-    userEvent.click(screen.getByTestId('docs-toolbar-next-page-btn'));
+    userEvent.click(screen.getByRole('button', { name: 'Next Page' }));
 
     expect(getPageSpy.calledOnce).to.be.true;
     expect(getPageSpy.firstCall.args[0]).to.equal(1);
@@ -118,15 +112,14 @@ describe('CrudToolbar Component', function () {
     });
 
     expect(getPageSpy.called).to.be.false;
-    userEvent.click(screen.getByTestId('docs-toolbar-prev-page-btn'));
+    userEvent.click(screen.getByRole('button', { name: 'Previous Page' }));
 
-    expect(screen.getByTestId('docs-toolbar-prev-page-btn')).to.have.attribute(
-      'aria-disabled',
-      'true'
-    );
+    expect(
+      screen.getByRole('button', { name: 'Previous Page' })
+    ).to.have.attribute('aria-disabled', 'true');
 
     expect(getPageSpy.calledOnce).to.be.false;
-    expect(screen.getByTestId('docs-toolbar-prev-page-btn')).to.be.visible;
+    expect(screen.getByRole('button', { name: 'Previous Page' })).to.be.visible;
   });
 
   context('respecting the docsPerPage setting', () => {
@@ -141,10 +134,10 @@ describe('CrudToolbar Component', function () {
         end: 50,
       });
       expect(getPageSpy.called).to.be.false;
-      userEvent.click(screen.getByTestId('docs-toolbar-next-page-btn'));
+      userEvent.click(screen.getByRole('button', { name: 'Next Page' }));
 
       expect(
-        screen.getByTestId('docs-toolbar-next-page-btn')
+        screen.getByRole('button', { name: 'Next Page' })
       ).to.have.attribute('aria-disabled', 'true');
 
       expect(getPageSpy.calledOnce).to.be.false;
@@ -161,10 +154,10 @@ describe('CrudToolbar Component', function () {
         end: 25,
       });
       expect(getPageSpy.called).to.be.false;
-      userEvent.click(screen.getByTestId('docs-toolbar-next-page-btn'));
+      userEvent.click(screen.getByRole('button', { name: 'Next Page' }));
 
       expect(
-        screen.getByTestId('docs-toolbar-next-page-btn')
+        screen.getByRole('button', { name: 'Next Page' })
       ).to.have.attribute('aria-disabled', 'false');
 
       expect(getPageSpy.calledOnce).to.be.true;
@@ -180,13 +173,12 @@ describe('CrudToolbar Component', function () {
       start: 20,
       end: 40,
     });
-    expect(screen.getByTestId('docs-toolbar-prev-page-btn')).to.have.attribute(
-      'aria-disabled',
-      'false'
-    );
+    expect(
+      screen.getByRole('button', { name: 'Previous Page' })
+    ).to.have.attribute('aria-disabled', 'false');
 
     expect(getPageSpy.called).to.be.false;
-    userEvent.click(screen.getByTestId('docs-toolbar-prev-page-btn'));
+    userEvent.click(screen.getByRole('button', { name: 'Previous Page' }));
 
     expect(getPageSpy.calledOnce).to.be.true;
     expect(getPageSpy.firstCall.args[0]).to.equal(0);
@@ -203,9 +195,9 @@ describe('CrudToolbar Component', function () {
     });
 
     expect(getPageSpy.called).to.be.false;
-    userEvent.click(screen.getByTestId('docs-toolbar-next-page-btn'));
+    userEvent.click(screen.getByRole('button', { name: 'Next Page' }));
 
-    expect(screen.getByTestId('docs-toolbar-next-page-btn')).to.have.attribute(
+    expect(screen.getByRole('button', { name: 'Next Page' })).to.have.attribute(
       'aria-disabled',
       'true'
     );
@@ -221,7 +213,7 @@ describe('CrudToolbar Component', function () {
       count: undefined,
     });
 
-    const nextButton = screen.getByTestId('docs-toolbar-next-page-btn');
+    const nextButton = screen.getByRole('button', { name: 'Next Page' });
     expect(nextButton).to.have.attribute('aria-disabled', 'false');
 
     expect(getPageSpy.called).to.be.false;
@@ -783,9 +775,9 @@ describe('CrudToolbar Component', function () {
         insights,
       });
 
-      userEvent.click(screen.getByTestId('insight-badge-button'));
+      userEvent.click(screen.getByRole('button', { name: /insight/i }));
 
-      expect(screen.getByTestId('tell-me-more-button')).to.exist;
+      expect(screen.getByRole('button', { name: 'Tell me more' })).to.exist;
       expect(screen.getByText('Tell me more')).to.exist;
 
       const learnMoreLinks = screen.getAllByTestId('insight-signal-link');
@@ -804,12 +796,14 @@ describe('CrudToolbar Component', function () {
         insights,
       });
 
-      userEvent.click(screen.getByTestId('insight-badge-button'));
+      userEvent.click(screen.getByRole('button', { name: /insight/i }));
 
       expect(screen.getByTestId('insight-signal-link')).to.exist;
       expect(screen.getByText('Learn more')).to.exist;
 
-      expect(() => screen.getByTestId('tell-me-more-button')).to.throw();
+      expect(() =>
+        screen.getByRole('button', { name: 'Tell me more' })
+      ).to.throw();
     });
 
     it('should call onAssistantButtonClick when "Tell me more" button is clicked', function () {
@@ -826,9 +820,11 @@ describe('CrudToolbar Component', function () {
         insights,
       });
 
-      userEvent.click(screen.getByTestId('insight-badge-button'));
+      userEvent.click(screen.getByRole('button', { name: /insight/i }));
 
-      const tellMeMoreButton = screen.getByTestId('tell-me-more-button');
+      const tellMeMoreButton = screen.getByRole('button', {
+        name: 'Tell me more',
+      });
       userEvent.click(tellMeMoreButton);
 
       expect(onAssistantButtonClick).to.have.been.calledOnce;
@@ -837,95 +833,15 @@ describe('CrudToolbar Component', function () {
     it('should not render signal popover when insights is not provided', function () {
       renderCrudToolbar();
 
-      expect(() => screen.getByTestId('insight-badge-button')).to.throw();
+      expect(() => screen.getByRole('button', { name: /insight/i })).to.throw();
     });
   });
 
   describe('Mock Data Generator menu item', function () {
-    function renderCrudToolbarWithMockDataGenerator({
-      isMockDataGeneratorEligibleAndSchemaReady = false,
-      isInTreatment = false,
-      isInExperiment = true,
-    }: {
-      isMockDataGeneratorEligibleAndSchemaReady?: boolean;
-      isInTreatment?: boolean;
-      isInExperiment?: boolean;
-    } = {}) {
-      const mockUseAssignment = sinon.stub().returns({
-        assignment: {
-          assignmentData: {
-            isInSample: isInExperiment,
-            variant: isInTreatment
-              ? ExperimentTestGroups.mockDataGeneratorVariant
-              : ExperimentTestGroups.mockDataGeneratorControl,
-          },
-        },
-        asyncStatus: null,
-        error: null,
-        isLoading: false,
-        isError: false,
-        isSuccess: true,
-      });
-      const mockUseTrackInSample = sinon.stub().returns({
-        asyncStatus: null,
-        error: null,
-        isLoading: false,
-        isError: false,
-        isSuccess: true,
-      });
-      const mockAssignExperiment = sinon.stub().returns(Promise.resolve(null));
-      const mockGetAssignment = sinon.stub().returns(Promise.resolve(null));
-
-      const renderResult = renderWithConnections(
-        <CompassExperimentationProvider
-          useAssignment={mockUseAssignment}
-          useTrackInSample={mockUseTrackInSample}
-          assignExperiment={mockAssignExperiment}
-          getAssignment={mockGetAssignment}
-        >
-          <CrudToolbar
-            activeDocumentView="List"
-            count={55}
-            end={20}
-            getPage={noop}
-            insertDataHandler={noop}
-            loadingCount={false}
-            isFetching={false}
-            docsPerPage={25}
-            isWritable
-            lastCountRunMaxTimeMS={1234}
-            instanceDescription=""
-            onApplyClicked={noop}
-            onResetClicked={noop}
-            onUpdateButtonClicked={noop}
-            onDeleteButtonClicked={noop}
-            onExpandAllClicked={noop}
-            onCollapseAllClicked={noop}
-            openExportFileDialog={noop}
-            onOpenExportToLanguage={noop}
-            outdated={false}
-            page={0}
-            readonly={false}
-            refreshDocuments={noop}
-            resultId="123"
-            start={0}
-            viewSwitchHandler={noop}
-            updateMaxDocumentsPerPage={noop}
-            queryLimit={0}
-            querySkip={0}
-            isMockDataGeneratorEligibleAndSchemaReady={
-              isMockDataGeneratorEligibleAndSchemaReady
-            }
-          />
-        </CompassExperimentationProvider>
-      );
-      return { ...renderResult, mockUseTrackInSample };
-    }
-
-    it('should show "Generate mock data script" menu item when enabled and user is in treatment', function () {
-      renderCrudToolbarWithMockDataGenerator({
-        isMockDataGeneratorEligibleAndSchemaReady: true,
-        isInTreatment: true,
+    it('shows the action for an eligible collection when the feature flag is on', async function () {
+      await preferences.savePreferences({ enableMockDataGenerator: true });
+      renderCrudToolbar({
+        isMockDataGeneratorEligible: true,
       });
 
       // Open the Add Data dropdown menu
@@ -934,21 +850,9 @@ describe('CrudToolbar Component', function () {
       expect(screen.getByText('Generate mock data script')).to.be.visible;
     });
 
-    it('should not show "Generate mock data script" menu item when enabled but user is in control', function () {
-      renderCrudToolbarWithMockDataGenerator({
-        isMockDataGeneratorEligibleAndSchemaReady: true,
-        isInTreatment: false,
-      });
-
-      userEvent.click(screen.getByTestId('crud-add-data-show-actions'));
-
-      expect(screen.queryByText('Generate mock data script')).to.not.exist;
-    });
-
     it('should not show "Generate mock data script" menu item when not enabled', function () {
-      renderCrudToolbarWithMockDataGenerator({
-        isMockDataGeneratorEligibleAndSchemaReady: false,
-        isInTreatment: true,
+      renderCrudToolbar({
+        isMockDataGeneratorEligible: false,
       });
 
       userEvent.click(screen.getByTestId('crud-add-data-show-actions'));
@@ -956,10 +860,10 @@ describe('CrudToolbar Component', function () {
       expect(screen.queryByText('Generate mock data script')).to.not.exist;
     });
 
-    it('should emit "open-mock-data-generator-modal" event when "Generate mock data script" is clicked', function () {
-      const { localAppRegistry } = renderCrudToolbarWithMockDataGenerator({
-        isMockDataGeneratorEligibleAndSchemaReady: true,
-        isInTreatment: true,
+    it('should emit "open-mock-data-generator-modal" event when "Generate mock data script" is clicked', async function () {
+      await preferences.savePreferences({ enableMockDataGenerator: true });
+      const { localAppRegistry } = renderCrudToolbar({
+        isMockDataGeneratorEligible: true,
       });
       const emitSpy = sinon.spy(localAppRegistry, 'emit');
 
@@ -971,113 +875,14 @@ describe('CrudToolbar Component', function () {
       );
     });
 
-    describe('Experiment Viewed exposure firing', function () {
-      function trackInSampleFireCalls(stub: sinon.SinonStub) {
-        return stub
-          .getCalls()
-          .filter(
-            (call) =>
-              call.args[0] === ExperimentTestNames.mockDataGenerator &&
-              call.args[1] === true
-          );
-      }
-
-      it('does not fire "Experiment Viewed" if the menu has not been opened', async function () {
-        const { mockUseTrackInSample } = renderCrudToolbarWithMockDataGenerator(
-          {
-            isMockDataGeneratorEligibleAndSchemaReady: true,
-            isInTreatment: true,
-          }
-        );
-
-        await Promise.resolve();
-        expect(trackInSampleFireCalls(mockUseTrackInSample)).to.have.lengthOf(
-          0
-        );
+    it('keeps Add data disabled for a non-writable collection', function () {
+      renderCrudToolbar({
+        isMockDataGeneratorEligible: true,
+        isWritable: false,
       });
-
-      it('does not fire "Experiment Viewed" if the menu opens and the user is in treatment but the feature is not displayed', async function () {
-        const { mockUseTrackInSample } = renderCrudToolbarWithMockDataGenerator(
-          {
-            isMockDataGeneratorEligibleAndSchemaReady: false,
-            isInTreatment: true,
-          }
-        );
-
-        userEvent.click(screen.getByTestId('crud-add-data-show-actions'));
-        await Promise.resolve();
-
-        expect(trackInSampleFireCalls(mockUseTrackInSample)).to.have.lengthOf(
-          0
-        );
-      });
-
-      it('fires "Experiment Viewed" when the menu opens, user is in treatment variant group, and the feature is enabled', async function () {
-        const { mockUseTrackInSample } = renderCrudToolbarWithMockDataGenerator(
-          {
-            isMockDataGeneratorEligibleAndSchemaReady: true,
-            isInTreatment: true,
-          }
-        );
-
-        userEvent.click(screen.getByTestId('crud-add-data-show-actions'));
-
-        await waitFor(() => {
-          expect(
-            trackInSampleFireCalls(mockUseTrackInSample)
-          ).to.have.lengthOf.at.least(1);
-        });
-      });
-
-      it('fires "Experiment Viewed" for control users in an eligible collection', async function () {
-        const { mockUseTrackInSample } = renderCrudToolbarWithMockDataGenerator(
-          {
-            isMockDataGeneratorEligibleAndSchemaReady: true,
-            isInTreatment: false,
-          }
-        );
-
-        userEvent.click(screen.getByTestId('crud-add-data-show-actions'));
-
-        await waitFor(() => {
-          expect(
-            trackInSampleFireCalls(mockUseTrackInSample)
-          ).to.have.lengthOf.at.least(1);
-        });
-        expect(screen.queryByText('Generate mock data script')).to.not.exist;
-      });
-
-      it('does not fire "Experiment Viewed" if the user is not in an eligible collection', async function () {
-        const { mockUseTrackInSample } = renderCrudToolbarWithMockDataGenerator(
-          {
-            isMockDataGeneratorEligibleAndSchemaReady: false,
-            isInTreatment: true,
-          }
-        );
-
-        userEvent.click(screen.getByTestId('crud-add-data-show-actions'));
-        await new Promise((resolve) => setTimeout(resolve, 20));
-
-        expect(trackInSampleFireCalls(mockUseTrackInSample)).to.have.lengthOf(
-          0
-        );
-      });
-
-      it('does not fire "Experiment Viewed" when the user is not in the experiment', async function () {
-        const { mockUseTrackInSample } = renderCrudToolbarWithMockDataGenerator(
-          {
-            isMockDataGeneratorEligibleAndSchemaReady: true,
-            isInExperiment: false,
-          }
-        );
-
-        userEvent.click(screen.getByTestId('crud-add-data-show-actions'));
-        await new Promise((resolve) => setTimeout(resolve, 20));
-
-        expect(trackInSampleFireCalls(mockUseTrackInSample)).to.have.lengthOf(
-          0
-        );
-      });
+      expect(
+        screen.getByTestId('crud-add-data-show-actions')
+      ).to.have.attribute('aria-disabled', 'true');
     });
   });
 });

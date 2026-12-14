@@ -1,16 +1,16 @@
 import { z } from '@mongodb-js/compass-user-data';
-import type { FeatureFlags } from './feature-flags';
-import { FEATURE_FLAG_PREFERENCES } from './feature-flags';
-import { parseRecord } from './parse-record';
 import {
   extractProxySecrets,
   mergeProxySecrets,
 } from '@mongodb-js/devtools-proxy-support/proxy-options';
+import type { GlyphName } from '@mongodb-js/compass-components';
+import type { FeatureFlags } from './feature-flags';
+import { FEATURE_FLAG_PREFERENCES } from './feature-flags';
+import { parseRecord } from './parse-record';
 import {
   proxyOptionsToProxyPreference,
   proxyPreferenceToProxyOptions,
 } from './utils';
-import type { GlyphName } from '@mongodb-js/compass-components';
 import { TIMEZONE_OPTIONS, isSupportedTimezone } from './timezone';
 
 export const THEMES_VALUES = ['DARK', 'LIGHT', 'OS_THEME'] as const;
@@ -52,6 +52,7 @@ export type UserConfigurablePreferences = PermanentFeatureFlags &
     readOnly: boolean;
     readWrite: boolean;
     enableShell: boolean;
+    shellFollowsCompassTheme: boolean;
     enableDbAndCollStats: boolean;
     protectConnectionStrings?: boolean;
     forceConnectionOptions?: [key: string, value: string][];
@@ -69,11 +70,7 @@ export type UserConfigurablePreferences = PermanentFeatureFlags &
     // except for user preferences doesn't allow required preferences to be
     // defined, so we are sticking it here
     atlasServiceBackendPreset:
-      | 'atlas-local'
-      | 'atlas-dev'
-      | 'atlas-qa'
-      | 'atlas-staging'
-      | 'atlas';
+      'atlas-local' | 'atlas-dev' | 'atlas-qa' | 'atlas-staging' | 'atlas';
     optInGenAIFeatures: boolean;
     // Features that are enabled by default in Compass, but are disabled in Data
     // Explorer
@@ -90,8 +87,11 @@ export type UserConfigurablePreferences = PermanentFeatureFlags &
     defaultSortOrder: SORT_ORDERS;
     enableShowDialogOnQuit: boolean;
     enableCreatingNewConnections: boolean;
+    enableAssistantConnectionDebugging: boolean;
+    enableAtlasConnectionErrorDebuggerTool: boolean;
     proxy: string;
     inferNamespacesFromPrivileges?: boolean;
+    showHiddenNamespaces: boolean;
     // Features that are enabled by default in Date Explorer, but are disabled in Compass
     maxTimeMSEnvLimit?: number;
     timezone: string;
@@ -113,6 +113,7 @@ export type InternalUserPreferences = {
   // TODO: Remove this as part of COMPASS-8970.
   enableConnectInNewWindow: boolean;
   showEndOfLifeConnectionModal: boolean;
+  enableConnectionFolders: boolean;
   // Derived from the user's Atlas roles (Index Manager + data-access role) in Compass-Web / Data Explorer.
   // Controls whether the user can create/drop regular indexes.
   // This preference does not include Search Index management.
@@ -177,16 +178,16 @@ type PostProcessFunction<T> = (
 type PreferenceType<T> = T extends string
   ? 'string'
   : T extends boolean
-  ? 'boolean'
-  : T extends number
-  ? 'number'
-  : T extends unknown[]
-  ? 'array'
-  : T extends Date
-  ? 'date'
-  : T extends object
-  ? 'object'
-  : never;
+    ? 'boolean'
+    : T extends number
+      ? 'number'
+      : T extends unknown[]
+        ? 'array'
+        : T extends Date
+          ? 'date'
+          : T extends object
+            ? 'object'
+            : never;
 
 /* Identifies a source from which the preference was set */
 export type PreferenceState =
@@ -212,8 +213,7 @@ type SecretsConfiguration<T> = {
 };
 
 export type OmitFromHelp =
-  | boolean
-  | ((preferences: Partial<AllPreferences>) => boolean);
+  boolean | ((preferences: Partial<AllPreferences>) => boolean);
 
 export type CompassRunningEnvironment = 'desktop' | 'web' | 'atlas';
 export type PreferenceDefinition<K extends keyof AllPreferences> = {
@@ -227,14 +227,14 @@ export type PreferenceDefinition<K extends keyof AllPreferences> = {
   cli: K extends keyof Omit<InternalUserPreferences, 'showedNetworkOptIn'>
     ? false
     : K extends keyof CliOnlyPreferences
-    ? true
-    : boolean;
+      ? true
+      : boolean;
   /** Whether the preference can be set in the global config file */
   global: K extends keyof InternalUserPreferences
     ? false
     : K extends keyof CliOnlyPreferences
-    ? false
-    : boolean;
+      ? false
+      : boolean;
   /** A description used for the --help text and the Settings UI */
   description: K extends keyof InternalUserPreferences
     ? null
@@ -268,11 +268,7 @@ export type PreferenceDefinition<K extends keyof AllPreferences> = {
       : false
     : OmitFromHelp;
 
-  validator: z.Schema<
-    AllPreferences[K],
-    z.ZodTypeDef,
-    AllPreferences[K] | undefined
-  >;
+  validator: z.ZodType<AllPreferences[K], AllPreferences[K] | undefined>;
   type: PreferenceType<AllPreferences[K]>;
   secrets?: K extends keyof UserPreferences
     ? AllPreferences[K] extends string
@@ -297,7 +293,7 @@ const allFeatureFlagsProps: Required<{
   /** Meta-feature-flag! Whether to show the dev flags of the feature flag settings modal */
   showDevFeatureFlags: {
     ui: true,
-    exposedInSettingsUI: '*',
+    exposedInSettingsUI: ['desktop', 'web'],
     cli: true,
     global: true,
     omitFromHelp: true,
@@ -318,7 +314,7 @@ const allFeatureFlagsProps: Required<{
    */
   enableDebugUseCsfleSchemaMap: {
     ui: true,
-    exposedInSettingsUI: '*',
+    exposedInSettingsUI: ['desktop', 'web'],
     cli: true,
     global: true,
     description: {
@@ -329,12 +325,6 @@ const allFeatureFlagsProps: Required<{
   },
 
   ...FEATURE_FLAG_PREFERENCES,
-  enableAtlasConnectionErrorDebugger: {
-    ...FEATURE_FLAG_PREFERENCES.enableAtlasConnectionErrorDebugger,
-    deriveValue: deriveValueDependingOnAtlasSignIn(
-      FEATURE_FLAG_PREFERENCES.enableAtlasConnectionErrorDebugger.deriveValue!
-    ),
-  },
 };
 
 export const storedUserPreferencesProps: Required<{
@@ -402,12 +392,11 @@ export const storedUserPreferencesProps: Required<{
       short: 'Compass UI Theme',
     },
     validator: z
-
-      .effect(z.enum(THEMES_VALUES), {
-        type: 'preprocess',
-        transform: (val) =>
+      .preprocess<unknown, z.ZodEnum<Record<THEMES, THEMES>>, THEMES>(
+        (val) =>
           typeof val !== 'string' ? val : (val || 'light').toUpperCase(),
-      })
+        z.enum(THEMES_VALUES)
+      )
       .optional()
       .default('LIGHT'),
     type: 'string',
@@ -436,7 +425,7 @@ export const storedUserPreferencesProps: Required<{
     cli: false,
     global: false,
     description: null,
-    validator: z.string().uuid().optional(),
+    validator: z.uuid().optional(),
     type: 'string',
   },
   /**
@@ -492,6 +481,15 @@ export const storedUserPreferencesProps: Required<{
    * Show a modal when the user tries to connect to a server which has an end-of-life version.
    */
   showEndOfLifeConnectionModal: {
+    ui: false,
+    exposedInSettingsUI: [],
+    cli: false,
+    global: false,
+    description: null,
+    validator: z.boolean().default(true),
+    type: 'boolean',
+  },
+  enableConnectionFolders: {
     ui: false,
     exposedInSettingsUI: [],
     cli: false,
@@ -586,7 +584,7 @@ export const storedUserPreferencesProps: Required<{
     global: true,
     description: {
       short: 'Set Read-Only Mode',
-      long: 'Limit Compass strictly to read operations, with all write and delete capabilities removed.',
+      long: 'Limit the application strictly to read operations, with all write and delete capabilities removed.',
     },
     validator: z.boolean().default(false),
     type: 'boolean',
@@ -619,10 +617,22 @@ export const storedUserPreferencesProps: Required<{
     global: true,
     description: {
       short: 'Enable MongoDB Shell',
-      long: 'Allow Compass to interact with MongoDB deployments via the embedded shell.',
+      long: 'Allow interaction with MongoDB deployments via the embedded shell.',
     },
     deriveValue: deriveReadOnlyOptionState('enableShell'),
     validator: z.boolean().default(true),
+    type: 'boolean',
+  },
+  shellFollowsCompassTheme: {
+    ui: true,
+    exposedInSettingsUI: ['desktop'],
+    cli: true,
+    global: true,
+    description: {
+      short: 'Use Current Theme in MongoDB Shell',
+      long: 'Make the embedded shell follow the current theme instead of always using dark mode.',
+    },
+    validator: z.boolean().default(false),
     type: 'boolean',
   },
   /**
@@ -650,7 +660,7 @@ export const storedUserPreferencesProps: Required<{
     global: true,
     description: {
       short: 'Enable Geographic Visualizations',
-      long: 'Allow Compass to make requests to a 3rd party mapping service.',
+      long: 'Allow making requests to a 3rd party mapping service.',
     },
     deriveValue: deriveNetworkTrafficOptionState('enableMaps'),
     validator: z.boolean().default(true),
@@ -658,12 +668,12 @@ export const storedUserPreferencesProps: Required<{
   },
   enableGenAIFeatures: {
     ui: true,
-    exposedInSettingsUI: '*',
+    exposedInSettingsUI: ['desktop', 'web'],
     cli: true,
     global: true,
     description: {
       short: 'Enable AI Features',
-      long: 'Allow the use of AI features in Compass which make requests to 3rd party services.',
+      long: 'Allow the use of AI features which make requests to 3rd party services.',
     },
     deriveValue: deriveNetworkTrafficOptionState('enableGenAIFeatures'),
     validator: z.boolean().default(true),
@@ -679,7 +689,7 @@ export const storedUserPreferencesProps: Required<{
     global: true,
     description: {
       short: 'Give Product Feedback',
-      long: 'Enables a tool that our Product team can use to occasionally reach out for feedback about Compass.',
+      long: 'Enables a tool that our Product team can use to occasionally reach out for feedback.',
     },
     deriveValue: deriveNetworkTrafficOptionState('enableFeedbackPanel'),
     validator: z.boolean().default(true),
@@ -696,7 +706,7 @@ export const storedUserPreferencesProps: Required<{
     global: true,
     description: {
       short: 'Enable Usage Statistics',
-      long: 'Allow Compass to send anonymous usage statistics.',
+      long: 'Allow sending anonymous usage statistics.',
     },
     deriveValue: deriveNetworkTrafficOptionState('trackUsageStatistics'),
     validator: z.boolean().default(true),
@@ -712,7 +722,7 @@ export const storedUserPreferencesProps: Required<{
     global: true,
     description: {
       short: 'Enable Automatic Updates',
-      long: 'Allow Compass to periodically check for new updates.',
+      long: 'Allow periodically checking for new updates.',
     },
     deriveValue: deriveNetworkTrafficOptionState('autoUpdates'),
     validator: z.boolean().default(true),
@@ -760,7 +770,7 @@ export const storedUserPreferencesProps: Required<{
         '{ $natural: -1 }': {
           label: '$natural: -1',
           description:
-            'Return documents in reverse natural order, but ignores existing indexes. ⚠️ Suitable if you use Compass only with development clusters. Avoid this option if you connect to production clusters as well.',
+            'Return documents in reverse natural order, but ignores existing indexes. ⚠️ Suitable if you use it only with development clusters. Avoid this option if you connect to production clusters as well.',
         },
       },
     },
@@ -839,7 +849,7 @@ export const storedUserPreferencesProps: Required<{
     global: true,
     description: {
       short: 'Stay logged in with OIDC',
-      long: 'Remain logged in when using the MONGODB-OIDC authentication mechanism for MongoDB server connection. Access tokens are encrypted using the system keychain before being stored. Disabling this option will remove currently stored tokens.',
+      long: 'Remain logged in when using the MONGODB-OIDC authentication mechanism for MongoDB server connection. Refresh tokens are encrypted using the system keychain before being stored; access tokens are only kept in memory. Disabling this option will remove currently stored tokens.',
     },
     validator: z.boolean().default(true),
     type: 'boolean',
@@ -869,7 +879,7 @@ export const storedUserPreferencesProps: Required<{
     cli: true,
     global: true,
     description: {
-      short: 'Upper Limit for maxTimeMS for Compass Database Operations',
+      short: 'Upper Limit for maxTimeMS for Database Operations',
     },
     validator: z.number().optional(),
     type: 'number',
@@ -883,8 +893,8 @@ export const storedUserPreferencesProps: Required<{
     cli: true,
     global: true,
     description: {
-      short: 'Install Compass as URL Protocol Handler',
-      long: 'Register Compass as a handler for mongodb:// and mongodb+srv:// URLs',
+      short: 'Install as URL Protocol Handler',
+      long: 'Register as a handler for mongodb:// and mongodb+srv:// URLs',
     },
     validator: z.boolean().default(true),
     type: 'boolean',
@@ -1001,7 +1011,7 @@ export const storedUserPreferencesProps: Required<{
 
   enableGenAISampleDocumentPassing: {
     ui: true,
-    exposedInSettingsUI: '*',
+    exposedInSettingsUI: ['desktop', 'web'],
     cli: true,
     global: true,
     description: {
@@ -1015,7 +1025,7 @@ export const storedUserPreferencesProps: Required<{
 
   enableGenAIToolCalling: {
     ui: true,
-    exposedInSettingsUI: '*',
+    exposedInSettingsUI: ['desktop', 'web'],
     cli: true,
     global: true,
     description: {
@@ -1057,7 +1067,7 @@ export const storedUserPreferencesProps: Required<{
     global: true,
     description: {
       short: 'Show Quit Confirmation Dialog',
-      long: 'Toggle whether confirmation dialog is shown when quitting Compass (cmd/ctrl-Q).',
+      long: 'Toggle whether confirmation dialog is shown when quitting (cmd/ctrl-Q).',
     },
     validator: z.boolean().default(true),
     type: 'boolean',
@@ -1075,7 +1085,7 @@ export const storedUserPreferencesProps: Required<{
     // Internally either a URL or a DevtoolsProxyOptions object as JSON
     validator: z
       .union([
-        z.string().url(),
+        z.url(),
         z.literal(''),
         z.custom<string>((val) => {
           if (typeof val !== 'string') return false;
@@ -1122,6 +1132,34 @@ export const storedUserPreferencesProps: Required<{
     validator: z.boolean().default(true),
     type: 'boolean',
   },
+
+  enableAssistantConnectionDebugging: {
+    ui: true,
+    exposedInSettingsUI: ['desktop'],
+    cli: true,
+    global: true,
+    description: {
+      short: 'Enables connection debugging with the Assistant',
+    },
+    validator: z.boolean().default(true),
+    type: 'boolean',
+  },
+
+  enableAtlasConnectionErrorDebuggerTool: {
+    ui: true,
+    exposedInSettingsUI: ['desktop'],
+    cli: true,
+    global: true,
+    description: {
+      short: 'Enable Atlas Connection Error Debugger',
+    },
+    deriveValue: deriveValueDependingOnAtlasSignIn(
+      'enableAtlasConnectionErrorDebuggerTool'
+    ),
+    validator: z.boolean().default(true),
+    type: 'boolean',
+  },
+
   enableGenAIFeaturesAtlasProject: {
     ui: false,
     exposedInSettingsUI: [],
@@ -1154,7 +1192,7 @@ export const storedUserPreferencesProps: Required<{
       long: 'Allow users to sign in to their Atlas account and access their clusters and data.',
     },
     omitFromHelp: (preferences) =>
-      !preferences.enableAtlasConnectionErrorDebugger,
+      !preferences.enableAtlasConnectionErrorDebuggerTool,
     validator: z.boolean().default(true),
     type: 'boolean',
   },
@@ -1184,7 +1222,7 @@ export const storedUserPreferencesProps: Required<{
 
   inferNamespacesFromPrivileges: {
     ui: true,
-    exposedInSettingsUI: '*',
+    exposedInSettingsUI: ['desktop', 'web'],
     cli: true,
     global: true,
     description: {
@@ -1192,6 +1230,18 @@ export const storedUserPreferencesProps: Required<{
       long: "Show databases and collections implied by your roles and privileges, in addition to those returned by listDatabases and listCollections. This may include namespaces that don't exist yet.",
     },
     validator: z.boolean().default(true),
+    type: 'boolean',
+  },
+  showHiddenNamespaces: {
+    ui: true,
+    exposedInSettingsUI: '*',
+    cli: true,
+    global: true,
+    description: {
+      short: 'Show Hidden Namespaces',
+      long: 'Reveal namespaces reserved for internal server or Atlas use. Modifications to these namespaces could lead to unknown issues.',
+    },
+    validator: z.boolean().default(false),
     type: 'boolean',
   },
   maxTimeMSEnvLimit: {
@@ -1208,7 +1258,7 @@ export const storedUserPreferencesProps: Required<{
   },
   timezone: {
     ui: true,
-    exposedInSettingsUI: '*',
+    exposedInSettingsUI: ['desktop', 'web'],
     cli: true,
     global: true,
     description: {
@@ -1438,20 +1488,17 @@ export const allPreferencesProps: Required<{
 };
 
 /** Helper for defining how to override value/state for preferences that require Atlas sign in */
-function deriveValueDependingOnAtlasSignIn(
-  baseDeriveValue: DeriveValueFunction<boolean>
+function deriveValueDependingOnAtlasSignIn<K extends keyof AllPreferences>(
+  property: K
 ): DeriveValueFunction<boolean> {
-  return (value, state) => {
-    const base = baseDeriveValue(value, state);
-    return {
-      value: base.value && value('enableAtlasSignIn'),
-      state:
-        base.state ??
-        (value('enableAtlasSignIn')
-          ? undefined
-          : state('enableAtlasSignIn') ?? 'derived'),
-    };
-  };
+  return (value, state) => ({
+    value: value(property) && value('enableAtlasSignIn'),
+    state:
+      state(property) ??
+      (value('enableAtlasSignIn')
+        ? undefined
+        : (state('enableAtlasSignIn') ?? 'derived')),
+  });
 }
 
 /** Helper for defining how to derive value/state for networkTraffic-affected preferences */
@@ -1464,7 +1511,7 @@ function deriveNetworkTrafficOptionState<K extends keyof AllPreferences>(
       state(property) ??
       (value('networkTraffic')
         ? undefined
-        : state('networkTraffic') ?? 'derived'),
+        : (state('networkTraffic') ?? 'derived')),
   });
 }
 
@@ -1482,11 +1529,13 @@ function deriveFeatureRestrictingOptionsState<K extends keyof AllPreferences>(
     state:
       state(property) ??
       (value('protectConnectionStrings')
-        ? state('protectConnectionStrings') ?? 'derived'
+        ? (state('protectConnectionStrings') ?? 'derived')
         : undefined) ??
-      (value('readOnly') ? state('readOnly') ?? 'derived' : undefined) ??
-      (value('enableShell') ? undefined : state('enableShell') ?? 'derived') ??
-      (value('maxTimeMS') ? state('maxTimeMS') ?? 'derived' : undefined),
+      (value('readOnly') ? (state('readOnly') ?? 'derived') : undefined) ??
+      (value('enableShell')
+        ? undefined
+        : (state('enableShell') ?? 'derived')) ??
+      (value('maxTimeMS') ? (state('maxTimeMS') ?? 'derived') : undefined),
   });
 }
 
@@ -1512,7 +1561,7 @@ function deriveReadOnlyOptionState<K extends keyof AllPreferences>(
     ),
     state:
       state(property) ??
-      (value('readOnly') ? state('readOnly') ?? 'derived' : undefined),
+      (value('readOnly') ? (state('readOnly') ?? 'derived') : undefined),
   });
 }
 
@@ -1523,7 +1572,9 @@ export function getPreferencesValidator() {
       validator,
     ])
   ) as {
-    [K in keyof typeof storedUserPreferencesProps]: (typeof storedUserPreferencesProps)[K]['validator'];
+    [
+      K in keyof typeof storedUserPreferencesProps
+    ]: (typeof storedUserPreferencesProps)[K]['validator'];
   };
 
   return z.object(preferencesPropsValidator);
@@ -1539,7 +1590,7 @@ export function getDefaultsForStoredPreferences(): StoredPreferences {
 
 export function listEncryptedStoredPreferences(): [
   keyof StoredPreferences,
-  SecretsConfiguration<string>
+  SecretsConfiguration<string>,
 ][] {
   return Object.entries(storedUserPreferencesProps)
     .filter(([, value]) => value.secrets)
@@ -1550,7 +1601,7 @@ export function listEncryptedStoredPreferences(): [
 }
 
 export function getSettingDescription<
-  Name extends Exclude<keyof AllPreferences, keyof InternalUserPreferences>
+  Name extends Exclude<keyof AllPreferences, keyof InternalUserPreferences>,
 >(
   name: Name
 ): Pick<PreferenceDefinition<Name>, 'description'> & { type: unknown } {

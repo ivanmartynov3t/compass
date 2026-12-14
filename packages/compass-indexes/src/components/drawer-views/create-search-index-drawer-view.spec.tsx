@@ -11,11 +11,11 @@ import sinon from 'sinon';
 import { setCodemirrorEditorValue } from '@mongodb-js/compass-editor';
 import { Provider } from 'react-redux';
 
+import { setupStore } from '../../../test/setup-store';
 import {
   CreateSearchIndexDrawerView,
   getNextAvailableIndexName,
 } from './create-search-index-drawer-view';
-import { setupStore } from '../../../test/setup-store';
 
 const noop = () => {};
 
@@ -65,12 +65,9 @@ describe('CreateSearchIndexDrawerView', function () {
         .to.exist;
       expect(screen.getByTestId('create-search-index-drawer-view-editor')).to
         .exist;
-      expect(
-        screen.getByTestId('create-search-index-drawer-view-cancel-button')
-      ).to.exist;
-      expect(
-        screen.getByTestId('create-search-index-drawer-view-submit-button')
-      ).to.exist;
+      expect(screen.getByRole('button', { name: 'Cancel' })).to.exist;
+      expect(screen.getByRole('button', { name: 'Create Search Index' })).to
+        .exist;
     });
 
     it('has default index name set to "default"', function () {
@@ -104,9 +101,8 @@ describe('CreateSearchIndexDrawerView', function () {
       expect(
         screen.getByTestId('create-search-index-drawer-view-title').textContent
       ).to.include('Vector Search Index');
-      expect(
-        screen.getByTestId('create-search-index-drawer-view-submit-button')
-      ).to.exist;
+      expect(screen.getByRole('button', { name: 'Create Vector Search Index' }))
+        .to.exist;
     });
 
     it('has default index name set to "vector_index"', function () {
@@ -152,9 +148,9 @@ describe('CreateSearchIndexDrawerView', function () {
         isBusy: false,
       });
 
-      const submitButton = screen.getByTestId(
-        'create-search-index-drawer-view-submit-button'
-      );
+      const submitButton = screen.getByRole('button', {
+        name: 'Create Search Index',
+      });
       expect(submitButton).to.have.attribute('aria-disabled', 'false');
     });
   });
@@ -181,7 +177,7 @@ describe('CreateSearchIndexDrawerView', function () {
       });
     });
 
-    it('disables submit button when JSON has schema validation errors', async function () {
+    it('keeps submit button enabled for schema violations reported as warnings', async function () {
       renderCreateSearchIndexDrawerView();
 
       const editor = screen.getByTestId(
@@ -192,13 +188,19 @@ describe('CreateSearchIndexDrawerView', function () {
       // Set syntactically valid JSON that violates schema
       await setCodemirrorEditorValue(editor, '{"notAValidProperty": 123}');
 
-      // Wait for validation to run and button to be disabled
+      // Schema violations are advisory: lint markers appear, but the user is
+      // still allowed to submit the definition.
       await waitFor(() => {
-        const submitButton = screen.getByTestId(
-          'create-search-index-drawer-view-submit-button'
+        const lintMarkers = document.querySelectorAll(
+          '.cm-lint-marker-error, .cm-lint-marker-warning'
         );
-        expect(submitButton).to.have.attribute('aria-disabled', 'true');
+        expect(lintMarkers.length).to.be.greaterThan(0);
       });
+
+      const submitButton = screen.getByRole('button', {
+        name: 'Create Search Index',
+      });
+      expect(submitButton).to.have.attribute('aria-disabled', 'false');
     });
 
     it('enables submit button for valid JSON matching schema', async function () {
@@ -206,9 +208,9 @@ describe('CreateSearchIndexDrawerView', function () {
 
       // The default template should be valid - wait for validation to complete
       await waitFor(() => {
-        const submitButton = screen.getByTestId(
-          'create-search-index-drawer-view-submit-button'
-        );
+        const submitButton = screen.getByRole('button', {
+          name: 'Create Search Index',
+        });
         expect(submitButton).to.have.attribute('aria-disabled', 'false');
       });
     });
@@ -226,9 +228,9 @@ describe('CreateSearchIndexDrawerView', function () {
 
       // Wait for validation to run and button to be disabled
       await waitFor(() => {
-        const submitButton = screen.getByTestId(
-          'create-search-index-drawer-view-submit-button'
-        );
+        const submitButton = screen.getByRole('button', {
+          name: 'Create Search Index',
+        });
         expect(submitButton).to.have.attribute('aria-disabled', 'true');
       });
     });
@@ -241,9 +243,9 @@ describe('CreateSearchIndexDrawerView', function () {
         { preferences: { readOnly: true } }
       );
 
-      const submitButton = screen.getByTestId(
-        'create-search-index-drawer-view-submit-button'
-      );
+      const submitButton = screen.getByRole('button', {
+        name: 'Create Search Index',
+      });
       expect(submitButton).to.have.attribute('aria-disabled', 'true');
 
       const editor = screen.getByTestId(

@@ -1,10 +1,11 @@
-import toNS from 'mongodb-ns';
+import toNS from '@mongodb-js/mongodb-ns';
 import React, {
   createContext,
   useCallback,
   useContext,
   useEffect,
   useMemo,
+  useState,
 } from 'react';
 import { connect } from 'react-redux';
 import {
@@ -14,20 +15,29 @@ import {
   Subtitle,
   css,
   spacing,
+  Banner,
+  BannerVariant,
   Body,
   Button,
+  Description,
   Icon,
   ButtonVariant,
+  ConfirmationModalVariant,
   cx,
+  FolderPlusIcon,
+  openToast,
   Placeholder,
+  showConfirmation,
   useContextMenuGroups,
 } from '@mongodb-js/compass-components';
 import { ConnectionsNavigationTree } from '@mongodb-js/compass-connections-navigation';
 import type { MapDispatchToProps, MapStateToProps } from 'react-redux';
 import type {
   Actions,
+  OnItemAction,
   SidebarConnectedConnection,
   SidebarConnection,
+  SidebarFolderTreeItem,
   SidebarItem,
 } from '@mongodb-js/compass-connections-navigation';
 import type { WorkspaceTab } from '@mongodb-js/workspace-info';
@@ -35,42 +45,46 @@ import {
   getConnectionTitle,
   type ConnectionInfo,
 } from '@mongodb-js/connection-info';
-import type { RootState, SidebarThunkAction } from '../../modules';
 import {
   type useConnectionsWithStatus,
+  type useConnectionActions,
   ConnectionStatus,
   useConnectionsListLoadingStatus,
+  useFolders,
 } from '@mongodb-js/compass-connections/provider';
 import {
   useOpenWorkspace,
   useWorkspacePlugins,
 } from '@mongodb-js/compass-workspaces/provider';
 import {
-  onDatabaseExpand,
-  fetchAllCollections,
-  type Database,
-} from '../../modules/databases';
-import {
-  type ConnectionsFilter,
-  useFilteredConnections,
-} from '../use-filtered-connections';
-import NavigationItemsFilter from '../navigation-items-filter';
-import {
   type ConnectionImportExportAction,
   useOpenConnectionImportExportModal,
 } from '@mongodb-js/compass-connection-import-export';
 import { useTelemetry } from '@mongodb-js/compass-telemetry/provider';
-import { usePreference } from 'compass-preferences-model/provider';
+import { usePreference } from '@mongodb-js/compass-preferences-model/provider';
 import {
   buildPerformanceMetricsUrl,
   buildClusterOverviewUrl,
   buildMonitoringUrl,
   buildQueryInsightsUrl,
 } from '@mongodb-js/atlas-service/provider';
+import NavigationItemsFilter from '../navigation-items-filter';
+import { FolderModal } from '../folder-modal';
+import { FolderColorModal } from '../folder-color-modal';
+import {
+  isConnectionsFilterActive,
+  type ConnectionsFilter,
+  useFilteredConnections,
+} from '../use-filtered-connections';
+import {
+  onDatabaseExpand,
+  fetchAllCollections,
+  type Database,
+} from '../../modules/databases';
+import type { RootState, SidebarThunkAction } from '../../modules';
 
 const connectionsContainerStyles = css({
   height: '100%',
-  paddingBottom: spacing[400],
   display: 'flex',
   flexDirection: 'column',
   gap: spacing[200],
@@ -101,6 +115,11 @@ const connectionCountDisabledStyles = css({
   opacity: 0.6,
 });
 
+const noSearchResultsStyles = css({
+  padding: spacing[400],
+  textAlign: 'center',
+});
+
 const noDeploymentStyles = css({
   paddingLeft: spacing[400],
   paddingRight: spacing[400],
@@ -109,10 +128,8 @@ const noDeploymentStyles = css({
   gap: spacing[200],
 });
 
-const noSearchResultsStyles = css({
-  paddingLeft: spacing[400],
-  paddingRight: spacing[400],
-  paddingTop: spacing[400],
+const deleteFolderBannerStyles = css({
+  marginTop: spacing[300],
 });
 
 /**
@@ -133,8 +150,18 @@ function findCollection(ns: string, databases: Database[]) {
 
 type ConnectionListTitleActions =
   | 'collapse-all-connections'
+  | 'create-folder'
   | 'add-new-connection'
   | ConnectionImportExportAction;
+
+type FolderModalTarget =
+  | { mode: 'create' }
+  | { mode: 'rename'; folderId: string; name: string }
+  | { mode: 'create-and-move'; connectionId: string }
+  | { mode: 'add-connections'; folderId: string; name: string }
+  | { mode: 'manage-connections'; folderId: string; name: string };
+
+type ConnectionActions = ReturnType<typeof useConnectionActions>;
 
 type ConnectionsNavigationComponentProps = {
   connectionsWithStatus: ReturnType<typeof useConnectionsWithStatus>;
@@ -158,6 +185,27 @@ type ConnectionsNavigationComponentProps = {
   onOpenConnectViaModal?: (
     atlasMetadata: ConnectionInfo['atlasMetadata']
   ) => void;
+  onCreateFolder(
+    name: string,
+    source: Parameters<ConnectionActions['createFolder']>[1]
+  ): Promise<{ id: string; name: string } | undefined>;
+  onRenameFolder(folderId: string, name: string): Promise<unknown>;
+  onSetFolderColor(
+    folderId: string,
+    color: string | undefined,
+    applyToConnections: boolean
+  ): Promise<unknown>;
+  onDeleteFolder(folderId: string): Promise<unknown>;
+  onMoveConnectionsToFolder(
+    connectionIds: string[],
+    folderId: string | null,
+    source: Parameters<ConnectionActions['moveConnectionsToFolder']>[2]
+  ): Promise<{ movedIds: string[] }>;
+  onMoveConnectionsToNewFolder(
+    connectionIds: string[],
+    name: string,
+    source: Parameters<ConnectionActions['moveConnectionsToNewFolder']>[2]
+  ): Promise<unknown>;
 };
 
 type MapStateProps = {
@@ -206,6 +254,12 @@ const ConnectionsNavigation: React.FC<ConnectionsNavigationProps> = ({
   onRefreshDatabases: _onRefreshDatabases,
   onNamespaceAction: _onNamespaceAction,
   onOpenConnectViaModal,
+  onCreateFolder,
+  onRenameFolder,
+  onSetFolderColor,
+  onDeleteFolder,
+  onMoveConnectionsToFolder,
+  onMoveConnectionsToNewFolder,
 }) => {
   const {
     openShellWorkspace,
@@ -278,57 +332,357 @@ const ConnectionsNavigation: React.FC<ConnectionsNavigationProps> = ({
     'enableCreatingNewConnections'
   );
 
+  const enableConnectionFolders = usePreference('enableConnectionFolders');
+  const { folders, folderAssignments } = useFolders();
+
+  const sidebarFolders = useMemo(
+    () => (enableConnectionFolders ? folders : []),
+    [enableConnectionFolders, folders]
+  );
+  const sidebarFolderAssignments = useMemo(
+    () => (enableConnectionFolders ? folderAssignments : {}),
+    [enableConnectionFolders, folderAssignments]
+  );
+
+  // One modal for create, rename and create-and-move; the target is kept after
+  // closing so the title doesn't flip while it animates out.
+  const [folderModalTarget, setFolderModalTarget] = useState<FolderModalTarget>(
+    { mode: 'create' }
+  );
+  const [isFolderModalOpen, setFolderModalOpen] = useState(false);
+
+  const renameFolderId =
+    folderModalTarget.mode === 'rename' ? folderModalTarget.folderId : null;
+
+  const folderModalExistingNames = useMemo(
+    () =>
+      sidebarFolders
+        .filter((folder) => folder.id !== renameFolderId)
+        .map((folder) => folder.name),
+    [sidebarFolders, renameFolderId]
+  );
+
+  const onOpenCreateFolderModal = useCallback(() => {
+    setFolderModalTarget({ mode: 'create' });
+    setFolderModalOpen(true);
+  }, []);
+
+  const onOpenRenameFolderModal = useCallback(
+    (folder: SidebarFolderTreeItem) => {
+      setFolderModalTarget({
+        mode: 'rename',
+        folderId: folder.folderId,
+        name: folder.name,
+      });
+      setFolderModalOpen(true);
+    },
+    []
+  );
+
+  const [colorModalFolder, setColorModalFolder] =
+    useState<SidebarFolderTreeItem | null>(null);
+  const [isColorModalOpen, setColorModalOpen] = useState(false);
+
+  const onOpenManageConnectionsModal = useCallback(
+    (folder: SidebarFolderTreeItem) => {
+      setFolderModalTarget({
+        mode: 'manage-connections',
+        folderId: folder.folderId,
+        name: folder.name,
+      });
+      setFolderModalOpen(true);
+    },
+    []
+  );
+
+  const onAddToNewFolder = useCallback((connectionId: string) => {
+    setFolderModalTarget({ mode: 'create-and-move', connectionId });
+    setFolderModalOpen(true);
+  }, []);
+
+  const moveConnectionsToFolder = useCallback(
+    async (
+      connectionIds: string[],
+      folderId: string | null,
+      source: Parameters<ConnectionActions['moveConnectionsToFolder']>[2]
+    ) => {
+      const { movedIds } = await onMoveConnectionsToFolder(
+        connectionIds,
+        folderId,
+        source
+      );
+      const isTargetHidden =
+        folderId === null
+          ? !!filter.hideUncategorizedConnections
+          : !!filter.hiddenFolderIds?.includes(folderId);
+      if (movedIds.length === 0 || !isTargetHidden) {
+        return;
+      }
+      openToast('connection-moved-to-hidden-folder', {
+        title:
+          folderId === null
+            ? 'Removed from folder'
+            : `Moved to ${
+                sidebarFolders.find((folder) => folder.id === folderId)!.name
+              }`,
+        description: `${
+          movedIds.length === 1
+            ? 'The connection is'
+            : `${movedIds.length} connections are`
+        } hidden by the current filter.`,
+        variant: 'note',
+      });
+    },
+    [
+      onMoveConnectionsToFolder,
+      filter.hideUncategorizedConnections,
+      filter.hiddenFolderIds,
+      sidebarFolders,
+    ]
+  );
+
+  const onCloseFolderModal = useCallback(() => {
+    setFolderModalOpen(false);
+  }, []);
+
+  const onFolderModalSubmit = useCallback(
+    async (name: string) => {
+      switch (folderModalTarget.mode) {
+        case 'rename':
+          onCloseFolderModal();
+          void onRenameFolder(folderModalTarget.folderId, name);
+          break;
+        case 'create-and-move':
+          onCloseFolderModal();
+          void onMoveConnectionsToNewFolder(
+            [folderModalTarget.connectionId],
+            name,
+            'connection_context_menu'
+          );
+          break;
+        default: {
+          const folder = await onCreateFolder(name, 'sidebar_icon');
+          if (folder) {
+            setFolderModalTarget({
+              mode: 'add-connections',
+              folderId: folder.id,
+              name: folder.name,
+            });
+          } else {
+            onCloseFolderModal();
+          }
+        }
+      }
+    },
+    [
+      onCreateFolder,
+      onRenameFolder,
+      onMoveConnectionsToNewFolder,
+      folderModalTarget,
+      onCloseFolderModal,
+    ]
+  );
+
+  const folderModalConnectionsStep = useMemo(() => {
+    if (
+      folderModalTarget.mode !== 'add-connections' &&
+      folderModalTarget.mode !== 'manage-connections'
+    ) {
+      return undefined;
+    }
+    const { folderId, name, mode } = folderModalTarget;
+    const initialSelectedIds =
+      mode === 'manage-connections'
+        ? connections
+            .map(({ connectionInfo }) => connectionInfo.id)
+            .filter((id) => sidebarFolderAssignments[id] === folderId)
+        : [];
+    return {
+      folderName: name,
+      ...(mode === 'manage-connections' && {
+        submitLabel: 'Save',
+        cancelLabel: 'Cancel',
+      }),
+      connections: connections.map(({ name, connectionInfo }) => ({
+        id: connectionInfo.id,
+        name,
+        isFavorite: connectionInfo.savedConnectionType === 'favorite',
+        folderName: sidebarFolders.find(
+          (folder) => folder.id === sidebarFolderAssignments[connectionInfo.id]
+        )?.name,
+      })),
+      initialSelectedIds,
+      onSubmit: async (connectionIds: string[]) => {
+        onCloseFolderModal();
+        const source =
+          mode === 'manage-connections'
+            ? 'manage_connections_form'
+            : 'create_folder_form';
+        const removedIds = initialSelectedIds.filter(
+          (id) => !connectionIds.includes(id)
+        );
+        // Sequential: each call saves the whole folder organization from the
+        // state it read, so concurrent calls would overwrite each other.
+        await moveConnectionsToFolder(connectionIds, folderId, source);
+        if (removedIds.length > 0) {
+          await moveConnectionsToFolder(removedIds, null, source);
+        }
+      },
+    };
+  }, [
+    folderModalTarget,
+    connections,
+    sidebarFolders,
+    sidebarFolderAssignments,
+    onCloseFolderModal,
+    moveConnectionsToFolder,
+  ]);
+
+  const onDeleteFolderWithConfirmation = useCallback(
+    async (folder: { id: string; name: string }) => {
+      const connectionsInFolder = connections.filter(
+        ({ connectionInfo }) =>
+          sidebarFolderAssignments[connectionInfo.id] === folder.id
+      ).length;
+
+      const confirmed = await showConfirmation({
+        variant: ConfirmationModalVariant.Danger,
+        title: 'Delete folder',
+        description: (
+          <>
+            <div>{`Delete "${folder.name}"?`}</div>
+            {connectionsInFolder > 0 && (
+              <Banner
+                variant={BannerVariant.Info}
+                className={deleteFolderBannerStyles}
+              >
+                {`${connectionsInFolder} connection${
+                  connectionsInFolder > 1 ? 's' : ''
+                } in this folder will not be deleted.
+                ${
+                  connectionsInFolder > 1 ? 'They' : 'It'
+                } will move back to Uncategorized.`}
+              </Banner>
+            )}
+          </>
+        ),
+        buttonText: 'Delete folder',
+      });
+      if (!confirmed) {
+        return;
+      }
+      await onDeleteFolder(folder.id);
+    },
+    [onDeleteFolder, connections, sidebarFolderAssignments]
+  );
+
   const {
-    filtered,
+    filteredConnections,
+    filteredFolders,
     expanded,
     onCollapseAll,
     onConnectionToggle,
     onDatabaseToggle,
+    onFolderToggle,
   } = useFilteredConnections({
     connections,
+    folders: sidebarFolders,
+    folderAssignments: sidebarFolderAssignments,
     filter,
     fetchAllCollections,
     onDatabaseExpand,
   });
 
-  const connectionListTitleActions =
-    useMemo((): ItemAction<ConnectionListTitleActions>[] => {
-      const actions: ItemAction<ConnectionListTitleActions>[] = [
+  // Falls back to `connections` so the message doesn't flash before the hook's effect computes a result.
+  const isTreeEmpty =
+    isConnectionsFilterActive(filter) &&
+    (filteredConnections ?? connections).length === 0 &&
+    filteredFolders.length === 0;
+
+  const connectionListTitleActions = useMemo((): {
+    actions: ItemAction<ConnectionListTitleActions>[];
+    inlineActionCount: number;
+  } => {
+    const actions: ItemAction<ConnectionListTitleActions>[] = [
+      {
+        action: 'collapse-all-connections',
+        label: 'Collapse all connections',
+        icon: <ChevronCollapse width={14} height={14} />,
+      },
+    ];
+    if (enableConnectionFolders) {
+      actions.push({
+        action: 'create-folder',
+        label: 'Create folder',
+        icon: <FolderPlusIcon />,
+      });
+    }
+
+    if (enableCreatingNewConnections) {
+      actions.push({
+        action: 'add-new-connection',
+        label: 'Add new connection',
+        icon: 'Plus',
+      });
+    }
+
+    // The actions above stay inline and import/export collapse into the "..."
+    // menu. Two is the count the header has always used without folders.
+    const inlineActionCount = enableConnectionFolders ? actions.length : 2;
+
+    if (supportsConnectionImportExport) {
+      actions.push(
         {
-          action: 'collapse-all-connections',
-          label: 'Collapse all connections',
-          icon: <ChevronCollapse width={14} height={14} />,
+          action: 'import-saved-connections',
+          label: 'Import connections',
+          icon: 'Download',
         },
-      ];
+        {
+          action: 'export-saved-connections',
+          label: 'Export connections',
+          icon: 'Export',
+        }
+      );
+    }
 
-      if (enableCreatingNewConnections) {
-        actions.push({
-          action: 'add-new-connection',
-          label: 'Add new connection',
-          icon: 'Plus',
-        });
+    return { actions, inlineActionCount };
+  }, [
+    supportsConnectionImportExport,
+    enableCreatingNewConnections,
+    enableConnectionFolders,
+  ]);
+
+  const onMoveConnectionToFolder = useCallback(
+    (connectionId: string, folderId: string | null) => {
+      void moveConnectionsToFolder([connectionId], folderId, 'drag_and_drop');
+    },
+    [moveConnectionsToFolder]
+  );
+
+  const onItemAction: OnItemAction = useCallback(
+    (item, action, actionPayload) => {
+      if (item.type === 'folder') {
+        switch (action) {
+          case 'rename-folder':
+            onOpenRenameFolderModal(item);
+            break;
+          case 'manage-folder-connections':
+            onOpenManageConnectionsModal(item);
+            break;
+          case 'assign-folder-color':
+            setColorModalFolder(item);
+            setColorModalOpen(true);
+            break;
+          case 'delete-folder':
+            void onDeleteFolderWithConfirmation({
+              id: item.folderId,
+              name: item.name,
+            });
+            break;
+        }
+        return;
       }
 
-      if (supportsConnectionImportExport) {
-        actions.push(
-          {
-            action: 'import-saved-connections',
-            label: 'Import connections',
-            icon: 'Download',
-          },
-          {
-            action: 'export-saved-connections',
-            label: 'Export connections',
-            icon: 'Export',
-          }
-        );
-      }
-
-      return actions;
-    }, [supportsConnectionImportExport, enableCreatingNewConnections]);
-
-  const onItemAction = useCallback(
-    (item: SidebarItem, action: Actions) => {
       const getConnectionInfo = (item: SidebarItem) => {
         switch (item.type) {
           case 'connection':
@@ -347,7 +701,7 @@ const ConnectionsNavigation: React.FC<ConnectionsNavigationProps> = ({
       };
 
       const getNamespace = (item: SidebarItem) => {
-        if (item.type === 'connection') {
+        if (item.type === 'connection' || item.type === 'folder') {
           throw new Error(
             `Item type ${item.type} does not have a namespace for action ${action}`
           );
@@ -359,6 +713,26 @@ const ConnectionsNavigation: React.FC<ConnectionsNavigationProps> = ({
         item.type === 'connection' ? item.connectionInfo.id : item.connectionId;
 
       switch (action) {
+        case 'move-to-folder':
+          // Fired by the submenu items; the parent entry itself has no actionPayload.
+          if (actionPayload?.folderId) {
+            void moveConnectionsToFolder(
+              [connectionId],
+              actionPayload.folderId,
+              'connection_context_menu'
+            );
+          }
+          return;
+        case 'remove-from-folder':
+          void moveConnectionsToFolder(
+            [connectionId],
+            null,
+            'connection_context_menu'
+          );
+          return;
+        case 'add-to-new-folder':
+          onAddToNewFolder(connectionId);
+          return;
         case 'select-connection':
           openDatabasesWorkspace(connectionId);
           return;
@@ -510,29 +884,39 @@ const ConnectionsNavigation: React.FC<ConnectionsNavigationProps> = ({
       onOpenCsfleModal,
       onOpenNonGenuineMongoDBModal,
       onOpenConnectViaModal,
+      moveConnectionsToFolder,
+      onAddToNewFolder,
       connections,
       openCollectionsWorkspace,
       openCollectionWorkspace,
       openEditViewWorkspace,
       _onNamespaceAction,
+      onDeleteFolderWithConfirmation,
+      onOpenRenameFolderModal,
+      onOpenManageConnectionsModal,
     ]
   );
 
   const onItemExpand = useCallback(
     (item: SidebarItem, isExpanded: boolean) => {
-      if (item.type === 'connection') {
+      if (item.type === 'folder') {
+        onFolderToggle(item.folderId, isExpanded);
+      } else if (item.type === 'connection') {
         onConnectionToggle(item.connectionInfo.id, isExpanded);
       } else if (item.type === 'database') {
         onDatabaseToggle(item.connectionId, item.dbName, isExpanded);
       }
     },
-    [onConnectionToggle, onDatabaseToggle]
+    [onConnectionToggle, onDatabaseToggle, onFolderToggle]
   );
 
   const onConnectionListTitleAction = useCallback(
     (action: ConnectionListTitleActions) => {
       if (action === 'collapse-all-connections') {
         onCollapseAll();
+        track('Sidebar Connections Collapsed All', {});
+      } else if (action === 'create-folder') {
+        onOpenCreateFolderModal();
       } else if (action === 'add-new-connection') {
         onNewConnection();
       } else if (
@@ -542,16 +926,24 @@ const ConnectionsNavigation: React.FC<ConnectionsNavigationProps> = ({
         openConnectionImportExportModal(action);
       }
     },
-    [onCollapseAll, onNewConnection, openConnectionImportExportModal]
+    [
+      onCollapseAll,
+      onNewConnection,
+      openConnectionImportExportModal,
+      onOpenCreateFolderModal,
+      track,
+    ]
   );
 
   const contextMenuRef = useContextMenuGroups(
     () => [
       {
         telemetryLabel: 'Connection List Title Actions',
-        items: connectionListTitleActions.map(({ label, action }) => ({
+        items: connectionListTitleActions.actions.map(({ label, action }) => ({
           label,
-          onAction: () => onConnectionListTitleAction(action),
+          onAction: () => {
+            if (action) onConnectionListTitleAction(action);
+          },
         })),
       },
     ],
@@ -602,11 +994,11 @@ const ConnectionsNavigation: React.FC<ConnectionsNavigationProps> = ({
         </Subtitle>
         <ItemActionControls<ConnectionListTitleActions>
           iconSize="xsmall"
-          actions={connectionListTitleActions}
+          actions={connectionListTitleActions.actions}
           onAction={onConnectionListTitleAction}
           data-testid="connections-list-title-actions"
           collapseToMenuThreshold={3}
-          collapseAfter={2}
+          collapseAfter={connectionListTitleActions.inlineActionCount}
         ></ItemActionControls>
       </div>
       <NavigationItemsFilter
@@ -615,27 +1007,30 @@ const ConnectionsNavigation: React.FC<ConnectionsNavigationProps> = ({
         }
         filter={filter}
         onFilterChange={onFilterChange}
+        folders={sidebarFolders}
         disabled={isInitialConnectionsLoad || connections.length === 0}
       />
       {isInitialConnectionsLoad ? (
         <ConnectionsPlaceholder></ConnectionsPlaceholder>
+      ) : isTreeEmpty ? (
+        <Description
+          className={noSearchResultsStyles}
+          data-testid="no-search-results"
+        >
+          No results found
+        </Description>
       ) : connections.length > 0 ? (
-        filtered && filtered.length === 0 ? (
-          <div
-            className={noSearchResultsStyles}
-            data-testid="no-search-results"
-          >
-            <Body>No results found.</Body>
-          </div>
-        ) : (
-          <ConnectionsNavigationTree
-            connections={filtered || connections}
-            activeWorkspace={activeWorkspace}
-            onItemAction={onItemAction}
-            onItemExpand={onItemExpand}
-            expanded={expanded}
-          />
-        )
+        <ConnectionsNavigationTree
+          connections={filteredConnections || connections}
+          folders={filteredFolders}
+          allFolders={sidebarFolders}
+          folderAssignments={sidebarFolderAssignments}
+          activeWorkspace={activeWorkspace}
+          onItemAction={onItemAction}
+          onItemExpand={onItemExpand}
+          expanded={expanded}
+          onMoveConnectionToFolder={onMoveConnectionToFolder}
+        />
       ) : connections.length === 0 ? (
         <div className={noDeploymentStyles}>
           <Body data-testid="no-deployments-text">
@@ -653,6 +1048,53 @@ const ConnectionsNavigation: React.FC<ConnectionsNavigationProps> = ({
           )}
         </div>
       ) : null}
+      {enableConnectionFolders && (
+        <FolderModal
+          open={isFolderModalOpen}
+          title={
+            folderModalTarget.mode === 'rename'
+              ? 'Rename folder'
+              : 'Create new folder'
+          }
+          submitButtonText={
+            folderModalTarget.mode === 'rename'
+              ? 'Rename'
+              : folderModalTarget.mode === 'create-and-move'
+                ? 'Create'
+                : 'Create and add connections'
+          }
+          initialName={
+            folderModalTarget.mode === 'rename' ? folderModalTarget.name : ''
+          }
+          existingNames={folderModalExistingNames}
+          onSubmit={onFolderModalSubmit}
+          onClose={onCloseFolderModal}
+          connectionsStep={folderModalConnectionsStep}
+        />
+      )}
+      {enableConnectionFolders && colorModalFolder && (
+        <FolderColorModal
+          open={isColorModalOpen}
+          folderName={colorModalFolder.name}
+          initialColor={colorModalFolder.colorCode}
+          connectionsCount={
+            connections.filter(
+              ({ connectionInfo }) =>
+                sidebarFolderAssignments[connectionInfo.id] ===
+                colorModalFolder.folderId
+            ).length
+          }
+          onSubmit={(color, applyToConnections) => {
+            void onSetFolderColor(
+              colorModalFolder.folderId,
+              color,
+              applyToConnections
+            );
+            setColorModalOpen(false);
+          }}
+          onClose={() => setColorModalOpen(false)}
+        />
+      )}
     </div>
   );
 };

@@ -1,5 +1,5 @@
 import React from 'react';
-import HadronDocument from 'hadron-document';
+import HadronDocument from '@mongodb-js/hadron-document';
 import { expect } from 'chai';
 import sinon from 'sinon';
 import {
@@ -9,6 +9,8 @@ import {
   waitFor,
 } from '@mongodb-js/testing-library-compass';
 
+import { getActions } from '../../../test/aggrid-helper';
+import type { CrudStore } from '../../stores/crud-store';
 import DocumentTableView from './document-table-view';
 
 describe('<DocumentTableView />', function () {
@@ -22,9 +24,13 @@ describe('<DocumentTableView />', function () {
 
         render(
           <DocumentTableView
+            {...getActions()}
+            copyToClipboard={sinon.spy()}
+            error={null}
+            isEditable={false}
+            version="8.0.0"
             docs={hadronDocs}
             ns={'database.collection'}
-            namespace={'database.collection'}
             pathChanged={sinon.spy()}
             table={{
               doc: null,
@@ -32,11 +38,13 @@ describe('<DocumentTableView />', function () {
               path: [],
               types: [],
             }}
-            store={{
-              gridStore: {
-                listen: sinon.spy(),
-              },
-            }}
+            store={
+              {
+                gridStore: {
+                  listen: sinon.spy(),
+                },
+              } as unknown as CrudStore
+            }
             resetColumns={sinon.spy()}
             columnWidths={{
               name: 1337,
@@ -52,26 +60,24 @@ describe('<DocumentTableView />', function () {
         // Wait for AG-Grid to fully render and display the data
         await waitFor(() => {
           // Check that the grid body is present
-          expect(document.querySelector('.ag-body-viewport')).to.exist;
+          expect(document.querySelector('.ag-grid-viewport')).to.exist;
         });
 
         // Validate that the columnWidths prop was applied:
         // - the 'name' column should have the configured width
         // - the '_id' column should not share that explicit width (keeps default)
-        const nameHeader = document.querySelector(
-          '.ag-header-cell[col-id="name"]'
-        ) as HTMLElement | null;
-        const idHeader = document.querySelector(
-          '.ag-header-cell[col-id="_id"]'
-        ) as HTMLElement | null;
-        expect(nameHeader, 'name column header should exist').to.exist;
-        expect(idHeader, '_id column header should exist').to.exist;
-        if (nameHeader) {
-          expect(nameHeader.style.width).to.equal('1337px');
-        }
-        if (idHeader) {
-          expect(idHeader.style.width).to.not.equal('1337px');
-        }
+        await waitFor(() => {
+          const nameHeader = document.querySelector(
+            '.ag-header-cell[col-id="name"]'
+          ) as HTMLElement | null;
+          const idHeader = document.querySelector(
+            '.ag-header-cell[col-id="_id"]'
+          ) as HTMLElement | null;
+          expect(nameHeader, 'name column header should exist').to.exist;
+          expect(idHeader, '_id column header should exist').to.exist;
+          expect(nameHeader?.style.width).to.equal('1337px');
+          expect(idHeader?.style.width).to.not.equal('1337px');
+        });
       });
 
       it('renders the breadcrumb component', function () {
@@ -80,9 +86,13 @@ describe('<DocumentTableView />', function () {
 
         render(
           <DocumentTableView
+            {...getActions()}
+            copyToClipboard={sinon.spy()}
+            error={null}
+            isEditable={false}
+            version="8.0.0"
             docs={hadronDocs}
             ns={'database.collection'}
-            namespace={'database.collection'}
             pathChanged={sinon.spy()}
             table={{
               doc: null,
@@ -90,11 +100,13 @@ describe('<DocumentTableView />', function () {
               path: [],
               types: [],
             }}
-            store={{
-              gridStore: {
-                listen: sinon.spy(),
-              },
-            }}
+            store={
+              {
+                gridStore: {
+                  listen: sinon.spy(),
+                },
+              } as unknown as CrudStore
+            }
             resetColumns={sinon.spy()}
             columnWidths={{}}
             onColumnWidthChange={sinon.spy()}

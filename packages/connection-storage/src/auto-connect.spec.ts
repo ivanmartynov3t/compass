@@ -1,18 +1,18 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
 import { expect } from 'chai';
 import sinon from 'sinon';
+import { omit } from 'lodash';
 import {
   initCompassMainConnectionStorage,
   type ExportConnectionOptions,
   type ConnectionInfo,
 } from './main';
-import fs from 'fs/promises';
-import path from 'path';
-import os from 'os';
 import type {
   AutoConnectPreferences,
   ConnectionStorage,
 } from './connection-storage';
-import { omit } from 'lodash';
 
 let connectionStorage: ReturnType<typeof initCompassMainConnectionStorage>;
 
@@ -28,13 +28,11 @@ const createGetAutoConnectInfoFnWithConnections = async (
   );
   try {
     await fs.mkdir(path.join(tmpDir, 'Connections'));
-    connectionStorage = initCompassMainConnectionStorage(
-      tmpDir,
-      {
-        createHandle: sinon.stub(),
-      },
-      true
-    );
+    connectionStorage = initCompassMainConnectionStorage({
+      basePath: tmpDir,
+      __TEST_IPC_MAIN: { createHandle: sinon.stub() },
+      __TEST_IGNORE_SINGLETON: true,
+    });
     await Promise.all(
       connections.map((connectionInfo) =>
         connectionStorage.save({ connectionInfo })

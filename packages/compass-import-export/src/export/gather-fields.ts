@@ -1,14 +1,12 @@
-import type { Readable } from 'stream';
-import { Transform } from 'stream';
-import { pipeline } from 'stream/promises';
-import type { DataService } from 'mongodb-data-service';
+import stream, { Readable, Transform } from 'node:stream';
+import type { DataService } from '@mongodb-js/mongodb-data-service';
 import { SchemaAnalyzer } from '@mongodb-js/mongodb-schema';
 import type { Document, FindOptions } from 'mongodb';
-import toNS from 'mongodb-ns';
-import { isInternalFieldPath } from 'hadron-document';
+import toNS from '@mongodb-js/mongodb-ns';
+import { isInternalFieldPath } from '@mongodb-js/hadron-document';
 
-import type { ExportQuery } from './export-types';
 import { createDebug } from '../utils/logger';
+import type { ExportQuery } from './export-types';
 
 const debug = createDebug('export-json');
 
@@ -99,7 +97,7 @@ async function _gatherFields({
   });
 
   try {
-    await pipeline(
+    await stream.promises.pipeline(
       [input, analyzeStream],
       ...(abortSignal ? [{ signal: abortSignal }] : [])
     );
@@ -163,14 +161,8 @@ export async function gatherFieldsFromQuery({
     skip: query.skip,
   });
 
-  const input = findCursor.stream();
-
-  try {
-    return await _gatherFields({
-      input,
-      ...exportOptions,
-    });
-  } finally {
-    void findCursor.close();
-  }
+  return await _gatherFields({
+    input: Readable.from(findCursor),
+    ...exportOptions,
+  });
 }

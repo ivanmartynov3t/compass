@@ -10,14 +10,14 @@ import {
 } from '@mongodb-js/testing-library-compass';
 import { Provider } from 'react-redux';
 import { createStore } from 'redux';
-import CollectionHeader from './collection-header';
 import {
   WorkspacesServiceProvider,
   type WorkspacesService,
 } from '@mongodb-js/compass-workspaces/provider';
+import Sinon from 'sinon';
 import { MockDataGeneratorSteps } from '../mock-data-generator-modal/types';
 
-import Sinon from 'sinon';
+import CollectionHeader from './collection-header';
 
 function renderCollectionHeader(
   props: Partial<ComponentProps<typeof CollectionHeader>> = {},
@@ -169,8 +169,8 @@ describe('CollectionHeader [Component]', function () {
       renderCollectionHeader({
         sourcePipeline: [{ $match: { $text: {} } }],
       });
-      expect(screen.getByTestId('insight-badge-button')).to.exist;
-      userEvent.click(screen.getByTestId('insight-badge-button'));
+      expect(screen.getByRole('button', { name: /insight/i })).to.exist;
+      userEvent.click(screen.getByRole('button', { name: /insight/i }));
       expect(screen.getByText('Alternate text search options available')).to
         .exist;
     });
@@ -179,8 +179,8 @@ describe('CollectionHeader [Component]', function () {
       renderCollectionHeader({
         sourcePipeline: [{ $match: { $regex: {} } }],
       });
-      expect(screen.getByTestId('insight-badge-button')).to.exist;
-      userEvent.click(screen.getByTestId('insight-badge-button'));
+      expect(screen.getByRole('button', { name: /insight/i })).to.exist;
+      userEvent.click(screen.getByRole('button', { name: /insight/i }));
       expect(screen.getByText('Alternate text search options available')).to
         .exist;
     });
@@ -189,8 +189,8 @@ describe('CollectionHeader [Component]', function () {
       renderCollectionHeader({
         sourcePipeline: [{ $lookup: {} }],
       });
-      expect(screen.getByTestId('insight-badge-button')).to.exist;
-      userEvent.click(screen.getByTestId('insight-badge-button'));
+      expect(screen.getByRole('button', { name: /insight/i })).to.exist;
+      userEvent.click(screen.getByRole('button', { name: /insight/i }));
       expect(screen.getByText('$lookup usage')).to.exist;
     });
   });

@@ -14,9 +14,9 @@ import {
   getApi,
   getColumn,
   getActions,
-  getColumnApi,
   getContext,
   notCalledExcept,
+  cellEditorParams,
 } from '../../../test/aggrid-helper';
 
 import CellEditor from './cell-editor';
@@ -31,17 +31,17 @@ describe('<CellEditor />', function () {
       headerComponentParams: { bsonType: 'String' },
     });
     const actions = getActions();
-    const columnApi = getColumnApi([]);
     const context = getContext([]);
 
     describe('editable element', function () {
       it('renders the input field and type dropdown', function () {
         const rowNode = getNode({ field1: 'value' });
-        const value = rowNode.data.hadronDocument.get('field1');
+        const value = rowNode.data.hadronDocument.get('field1')!;
         const { container } = render(
           <CellEditor
-            api={api as any}
-            column={column as any}
+            {...cellEditorParams}
+            api={api}
+            column={column}
             node={rowNode}
             value={value}
             removeColumn={actions.removeColumn}
@@ -53,7 +53,6 @@ describe('<CellEditor />', function () {
             drillDown={actions.drillDown}
             addColumn={actions.addColumn}
             timezone="UTC"
-            columnApi={columnApi as any}
             context={context}
           />
         );
@@ -67,11 +66,12 @@ describe('<CellEditor />', function () {
 
       it('renders the add field and remove field buttons', function () {
         const rowNode = getNode({ field1: 'value' });
-        const value = rowNode.data.hadronDocument.get('field1');
+        const value = rowNode.data.hadronDocument.get('field1')!;
         render(
           <CellEditor
-            api={api as any}
-            column={column as any}
+            {...cellEditorParams}
+            api={api}
+            column={column}
             node={rowNode}
             value={value}
             removeColumn={actions.removeColumn}
@@ -83,21 +83,18 @@ describe('<CellEditor />', function () {
             drillDown={actions.drillDown}
             addColumn={actions.addColumn}
             timezone="UTC"
-            columnApi={columnApi as any}
             context={context}
           />
         );
         // Add field button exists
-        expect(screen.getByTestId('table-view-cell-editor-add-field-button')).to
-          .exist;
+        expect(screen.getByRole('button', { name: 'Add field' })).to.exist;
         // Remove field button exists
-        expect(screen.getByTestId('table-view-cell-editor-remove-field-button'))
-          .to.exist;
+        expect(screen.getByRole('button', { name: 'Remove field' })).to.exist;
         // Does not render field name input or expand button for simple element
         expect(screen.queryByTestId('table-view-cell-editor-fieldname-input'))
           .to.not.exist;
-        expect(screen.queryByTestId('table-view-cell-editor-expand-button')).to
-          .not.exist;
+        expect(screen.queryByRole('button', { name: 'Expand field' })).to.not
+          .exist;
       });
     });
 
@@ -105,11 +102,12 @@ describe('<CellEditor />', function () {
       it('renders fieldname input, value input, and type dropdown', function () {
         const rowNode = getNode({});
         rowNode.data.hadronDocument.insertEnd('$new', '');
-        const value = rowNode.data.hadronDocument.get('$new');
+        const value = rowNode.data.hadronDocument.get('$new')!;
         const { container } = render(
           <CellEditor
-            api={api as any}
-            column={column as any}
+            {...cellEditorParams}
+            api={api}
+            column={column}
             node={rowNode}
             value={value}
             removeColumn={actions.removeColumn}
@@ -121,7 +119,6 @@ describe('<CellEditor />', function () {
             drillDown={actions.drillDown}
             addColumn={actions.addColumn}
             timezone="UTC"
-            columnApi={columnApi as any}
             context={context}
           />
         );
@@ -132,13 +129,12 @@ describe('<CellEditor />', function () {
         expect(container.querySelector('.table-view-cell-editor-input-types'))
           .to.exist;
         // Does not render add/remove/expand buttons for newly added element
-        expect(screen.queryByTestId('table-view-cell-editor-add-field-button'))
-          .to.not.exist;
-        expect(
-          screen.queryByTestId('table-view-cell-editor-remove-field-button')
-        ).to.not.exist;
-        expect(screen.queryByTestId('table-view-cell-editor-expand-button')).to
-          .not.exist;
+        expect(screen.queryByRole('button', { name: 'Add field' })).to.not
+          .exist;
+        expect(screen.queryByRole('button', { name: 'Remove field' })).to.not
+          .exist;
+        expect(screen.queryByRole('button', { name: 'Expand field' })).to.not
+          .exist;
       });
     });
 
@@ -148,6 +144,7 @@ describe('<CellEditor />', function () {
         const value = undefined;
         const { container } = render(
           <CellEditor
+            {...cellEditorParams}
             api={api}
             column={column}
             node={rowNode}
@@ -160,9 +157,7 @@ describe('<CellEditor />', function () {
             elementMarkRemoved={actions.elementMarkRemoved}
             drillDown={actions.drillDown}
             addColumn={actions.addColumn}
-            version="3.4.0"
             timezone="UTC"
-            columnApi={columnApi}
             context={context}
           />
         );
@@ -170,25 +165,24 @@ describe('<CellEditor />', function () {
           .exist;
         expect(container.querySelector('.table-view-cell-editor-input-types'))
           .to.exist;
-        expect(screen.getByTestId('table-view-cell-editor-add-field-button')).to
-          .exist;
+        expect(screen.getByRole('button', { name: 'Add field' })).to.exist;
         // Does not render trash, fieldname input, or expand for empty element
-        expect(
-          screen.queryByTestId('table-view-cell-editor-remove-field-button')
-        ).to.not.exist;
+        expect(screen.queryByRole('button', { name: 'Remove field' })).to.not
+          .exist;
         expect(screen.queryByTestId('table-view-cell-editor-fieldname-input'))
           .to.not.exist;
-        expect(screen.queryByTestId('table-view-cell-editor-expand-button')).to
-          .not.exist;
+        expect(screen.queryByRole('button', { name: 'Expand field' })).to.not
+          .exist;
       });
     });
 
     describe('expandable element', function () {
       it('renders type dropdown, expand, add, and remove buttons', function () {
         const rowNode = getNode({ field1: { subfield1: 'value' } });
-        const value = rowNode.data.hadronDocument.get('field1');
+        const value = rowNode.data.hadronDocument.get('field1')!;
         const { container } = render(
           <CellEditor
+            {...cellEditorParams}
             api={api}
             column={column}
             node={rowNode}
@@ -201,20 +195,15 @@ describe('<CellEditor />', function () {
             elementMarkRemoved={actions.elementMarkRemoved}
             drillDown={actions.drillDown}
             addColumn={actions.addColumn}
-            version="3.4.0"
             timezone="UTC"
-            columnApi={columnApi}
             context={context}
           />
         );
         expect(container.querySelector('.table-view-cell-editor-input-types'))
           .to.exist;
-        expect(screen.getByTestId('table-view-cell-editor-expand-button')).to
-          .exist;
-        expect(screen.getByTestId('table-view-cell-editor-add-field-button')).to
-          .exist;
-        expect(screen.getByTestId('table-view-cell-editor-remove-field-button'))
-          .to.exist;
+        expect(screen.getByRole('button', { name: 'Expand field' })).to.exist;
+        expect(screen.getByRole('button', { name: 'Add field' })).to.exist;
+        expect(screen.getByRole('button', { name: 'Remove field' })).to.exist;
         // Does not render input or fieldname input for expandable element
         expect(screen.queryByTestId('table-view-cell-editor-value-input')).to
           .not.exist;
@@ -226,9 +215,10 @@ describe('<CellEditor />', function () {
     describe('ObjectId', function () {
       it('top-level _id renders add field button only', function () {
         const rowNode = getNode({ field1: { _id: new ObjectId() } });
-        const value = rowNode.data.hadronDocument.get('_id');
+        const value = rowNode.data.hadronDocument.get('_id')!;
         const { container } = render(
           <CellEditor
+            {...cellEditorParams}
             api={api}
             column={column}
             node={rowNode}
@@ -241,14 +231,11 @@ describe('<CellEditor />', function () {
             elementMarkRemoved={actions.elementMarkRemoved}
             drillDown={actions.drillDown}
             addColumn={actions.addColumn}
-            version="3.4.0"
             timezone="UTC"
-            columnApi={columnApi}
             context={context}
           />
         );
-        expect(screen.getByTestId('table-view-cell-editor-add-field-button')).to
-          .exist;
+        expect(screen.getByRole('button', { name: 'Add field' })).to.exist;
         // Does not render other options for top-level _id
         expect(container.querySelector('.table-view-cell-editor-input-types'))
           .to.not.exist;
@@ -256,19 +243,19 @@ describe('<CellEditor />', function () {
           .not.exist;
         expect(screen.queryByTestId('table-view-cell-editor-fieldname-input'))
           .to.not.exist;
-        expect(
-          screen.queryByTestId('table-view-cell-editor-remove-field-button')
-        ).to.not.exist;
-        expect(screen.queryByTestId('table-view-cell-editor-expand-button')).to
-          .not.exist;
+        expect(screen.queryByRole('button', { name: 'Remove field' })).to.not
+          .exist;
+        expect(screen.queryByRole('button', { name: 'Expand field' })).to.not
+          .exist;
       });
 
       it('sub-level _id renders type dropdown, add, remove buttons', function () {
         const rowNode = getNode({ field1: { _id: new ObjectId() } });
-        const value = rowNode.data.hadronDocument.getChild(['field1', '_id']);
+        const value = rowNode.data.hadronDocument.getChild(['field1', '_id'])!;
         const subContext = getContext(['field1']);
         const { container } = render(
           <CellEditor
+            {...cellEditorParams}
             api={api}
             column={column}
             node={rowNode}
@@ -281,33 +268,28 @@ describe('<CellEditor />', function () {
             elementMarkRemoved={actions.elementMarkRemoved}
             drillDown={actions.drillDown}
             addColumn={actions.addColumn}
-            version="3.4.0"
             timezone="UTC"
-            columnApi={columnApi}
             context={subContext}
           />
         );
         expect(container.querySelector('.table-view-cell-editor-input-types'))
           .to.exist;
-        expect(screen.getByTestId('table-view-cell-editor-add-field-button')).to
-          .exist;
-        expect(screen.getByTestId('table-view-cell-editor-remove-field-button'))
-          .to.exist;
+        expect(screen.getByRole('button', { name: 'Add field' })).to.exist;
+        expect(screen.getByRole('button', { name: 'Remove field' })).to.exist;
         // Sub-level _id allows value editing and shows value input
         expect(screen.getByTestId('table-view-cell-editor-value-input')).to
           .exist;
         // Does not render fieldname input or expand for sub-level _id
         expect(screen.queryByTestId('table-view-cell-editor-fieldname-input'))
           .to.not.exist;
-        expect(screen.queryByTestId('table-view-cell-editor-expand-button')).to
-          .not.exist;
+        expect(screen.queryByRole('button', { name: 'Expand field' })).to.not
+          .exist;
       });
     });
   });
 
   describe('#actions', function () {
     describe('editable element', function () {
-      const columnApi = getColumnApi([]);
       const context = getContext([]);
       const column = getColumn('field1', {
         headerName: 'field1',
@@ -318,10 +300,11 @@ describe('<CellEditor />', function () {
         const api = getApi();
         const actions = getActions();
         const rowNode = getNode({ field1: 'value' });
-        const value = rowNode.data.hadronDocument.get('field1');
+        const value = rowNode.data.hadronDocument.get('field1')!;
 
         render(
           <CellEditor
+            {...cellEditorParams}
             api={api}
             node={rowNode}
             column={column}
@@ -334,16 +317,14 @@ describe('<CellEditor />', function () {
             elementMarkRemoved={actions.elementMarkRemoved}
             drillDown={actions.drillDown}
             addColumn={actions.addColumn}
-            version="3.4.0"
             timezone="UTC"
             context={context}
-            columnApi={columnApi}
           />
         );
 
-        const input = screen.getByTestId(
+        const input = screen.getByTestId<HTMLInputElement>(
           'table-view-cell-editor-value-input'
-        ) as HTMLInputElement;
+        );
         expect(input).to.exist;
         userEvent.clear(input);
         userEvent.type(input, 'new input');
@@ -357,10 +338,11 @@ describe('<CellEditor />', function () {
           const api = getApi();
           const actions = getActions();
           const rowNode = getNode({ field1: '100' });
-          const value = rowNode.data.hadronDocument.get('field1');
+          const value = rowNode.data.hadronDocument.get('field1')!;
 
           render(
             <CellEditor
+              {...cellEditorParams}
               api={api}
               node={rowNode}
               column={column}
@@ -373,10 +355,8 @@ describe('<CellEditor />', function () {
               elementMarkRemoved={actions.elementMarkRemoved}
               drillDown={actions.drillDown}
               addColumn={actions.addColumn}
-              version="3.4.0"
               timezone="UTC"
               context={context}
-              columnApi={columnApi}
             />
           );
 
@@ -404,7 +384,7 @@ describe('<CellEditor />', function () {
           // Verify the type was changed on the element
           expect(value.currentType).to.equal('Int32');
           // Int32 wraps value in an object, so check valueOf()
-          expect(value.currentValue.valueOf()).to.equal(100);
+          expect(value.currentValue!.valueOf()).to.equal(100);
         });
       });
 
@@ -412,10 +392,11 @@ describe('<CellEditor />', function () {
         const api = getApi();
         const actions = getActions();
         const rowNode = getNode({ field1: 'value' });
-        const value = rowNode.data.hadronDocument.get('field1');
+        const value = rowNode.data.hadronDocument.get('field1')!;
 
         render(
           <CellEditor
+            {...cellEditorParams}
             api={api}
             node={rowNode}
             column={column}
@@ -428,10 +409,8 @@ describe('<CellEditor />', function () {
             elementMarkRemoved={actions.elementMarkRemoved}
             drillDown={actions.drillDown}
             addColumn={actions.addColumn}
-            version="3.4.0"
             timezone="UTC"
             context={context}
-            columnApi={columnApi}
           />
         );
 
@@ -454,10 +433,11 @@ describe('<CellEditor />', function () {
         const actions = getActions();
         const rowNode = getNode({});
         rowNode.data.hadronDocument.insertEnd('field1', 'value');
-        const value = rowNode.data.hadronDocument.get('field1');
+        const value = rowNode.data.hadronDocument.get('field1')!;
 
         render(
           <CellEditor
+            {...cellEditorParams}
             api={api}
             node={rowNode}
             column={column}
@@ -470,10 +450,8 @@ describe('<CellEditor />', function () {
             elementMarkRemoved={actions.elementMarkRemoved}
             drillDown={actions.drillDown}
             addColumn={actions.addColumn}
-            version="3.4.0"
             timezone="UTC"
             context={context}
-            columnApi={columnApi}
           />
         );
 
@@ -499,13 +477,15 @@ describe('<CellEditor />', function () {
         const rowNode = getNode({});
         const colId = {};
         const column = getColumn('field1', colId);
-        const columnApi = getColumnApi([]);
         const context = getContext([]);
         rowNode.data.hadronDocument.insertEnd('$new', '');
-        const value = rowNode.data.hadronDocument.get('$new');
+        const value = rowNode.data.hadronDocument.get('$new')!;
+        const editorRef = React.createRef<CellEditor>();
 
         render(
           <CellEditor
+            {...cellEditorParams}
+            ref={editorRef}
             api={api}
             node={rowNode}
             value={value}
@@ -519,28 +499,25 @@ describe('<CellEditor />', function () {
             addColumn={actions.addColumn}
             context={context}
             column={column}
-            version="3.4.0"
             timezone="UTC"
-            columnApi={columnApi}
           />
         );
 
-        const fieldInput = screen.getByTestId(
+        const fieldInput = screen.getByTestId<HTMLInputElement>(
           'table-view-cell-editor-fieldname-input'
-        ) as HTMLInputElement;
+        );
         expect(fieldInput).to.exist;
         userEvent.clear(fieldInput);
         userEvent.type(fieldInput, 'fieldname');
         expect(fieldInput.value).to.equal('fieldname');
       });
 
-      it('set field name to duplicate key - typing duplicate key works', function () {
-        const api = getApi();
+      it('cancels the edit when the field name duplicates an existing column', function () {
         const actions = getActions();
         const rowNode = getNode({});
         const colId = {};
         const column = getColumn('field1', colId);
-        const columnApi = getColumnApi([
+        const api = getApi([
           {
             getColDef: () => {
               return { colId: 'fieldname' };
@@ -549,10 +526,13 @@ describe('<CellEditor />', function () {
         ]);
         const context = getContext([]);
         rowNode.data.hadronDocument.insertEnd('$new', '');
-        const value = rowNode.data.hadronDocument.get('$new');
+        const value = rowNode.data.hadronDocument.get('$new')!;
+        const editorRef = React.createRef<CellEditor>();
 
         render(
           <CellEditor
+            {...cellEditorParams}
+            ref={editorRef}
             api={api}
             node={rowNode}
             value={value}
@@ -566,20 +546,21 @@ describe('<CellEditor />', function () {
             addColumn={actions.addColumn}
             context={context}
             column={column}
-            version="3.4.0"
             timezone="UTC"
-            columnApi={columnApi}
           />
         );
 
-        const fieldInput = screen.getByTestId(
+        const fieldInput = screen.getByTestId<HTMLInputElement>(
           'table-view-cell-editor-fieldname-input'
-        ) as HTMLInputElement;
+        );
         expect(fieldInput).to.exist;
         userEvent.clear(fieldInput);
         userEvent.type(fieldInput, 'fieldname');
-        // Typing duplicate key updates the input value
         expect(fieldInput.value).to.equal('fieldname');
+
+        expect(editorRef.current?.isCancelAfterEnd()).to.equal(false);
+        expect(actions.removeColumn.args).to.deep.equal([['$new']]);
+        expect(actions.renameColumn.called).to.equal(false);
       });
     });
 
@@ -594,10 +575,10 @@ describe('<CellEditor />', function () {
           headerComponentParams: { bsonType: 'Date' },
         });
         const context = getContext([]);
-        const columnApi = getColumnApi([]);
 
         render(
           <CellEditor
+            {...cellEditorParams}
             api={api}
             column={column}
             node={rowNode}
@@ -610,14 +591,12 @@ describe('<CellEditor />', function () {
             elementMarkRemoved={actions.elementMarkRemoved}
             drillDown={actions.drillDown}
             addColumn={actions.addColumn}
-            columnApi={columnApi}
-            version="3.4.0"
             timezone="UTC"
             context={context}
           />
         );
 
-        expect(rowNode.data.hadronDocument.get('field1').currentType).to.equal(
+        expect(rowNode.data.hadronDocument.get('field1')!.currentType).to.equal(
           'Date'
         );
         notCalledExcept(api, []);
@@ -634,10 +613,10 @@ describe('<CellEditor />', function () {
           headerComponentParams: { bsonType: 'mixed' },
         });
         const context = getContext([]);
-        const columnApi = getColumnApi([]);
 
         render(
           <CellEditor
+            {...cellEditorParams}
             api={api}
             column={column}
             node={rowNode}
@@ -650,14 +629,12 @@ describe('<CellEditor />', function () {
             elementMarkRemoved={actions.elementMarkRemoved}
             drillDown={actions.drillDown}
             addColumn={actions.addColumn}
-            columnApi={columnApi}
-            version="3.4.0"
             timezone="UTC"
             context={context}
           />
         );
 
-        expect(rowNode.data.hadronDocument.get('field1').currentType).to.equal(
+        expect(rowNode.data.hadronDocument.get('field1')!.currentType).to.equal(
           'Undefined'
         );
         notCalledExcept(api, []);
@@ -674,10 +651,10 @@ describe('<CellEditor />', function () {
           headerComponentParams: { bsonType: 'String' },
         });
         const context = getContext([]);
-        const columnApi = getColumnApi([]);
 
         render(
           <CellEditor
+            {...cellEditorParams}
             api={api}
             column={column}
             node={rowNode}
@@ -690,39 +667,37 @@ describe('<CellEditor />', function () {
             elementMarkRemoved={actions.elementMarkRemoved}
             drillDown={actions.drillDown}
             addColumn={actions.addColumn}
-            columnApi={columnApi}
-            version="3.4.0"
             timezone="UTC"
             context={context}
           />
         );
 
-        const input = screen.getByTestId(
+        const input = screen.getByTestId<HTMLInputElement>(
           'table-view-cell-editor-value-input'
-        ) as HTMLInputElement;
+        );
         expect(input).to.exist;
         userEvent.clear(input);
         userEvent.type(input, 'new input');
         expect(input.value).to.equal('new input');
         // HadronDocument is updated with the new value
-        expect(rowNode.data.hadronDocument.get('field1').currentValue).to.equal(
-          'new input'
-        );
+        expect(
+          rowNode.data.hadronDocument.get('field1')!.currentValue
+        ).to.equal('new input');
       });
     });
 
     describe('expandable element', function () {
       it('clicking on expand calls drillDown action and stopEditing', function () {
         const rowNode = getNode({ field1: { subfield1: 'value' } });
-        const value = rowNode.data.hadronDocument.get('field1');
+        const value = rowNode.data.hadronDocument.get('field1')!;
         const api = getApi();
         const actions = getActions();
         const column = getColumn();
-        const columnApi = getColumnApi([]);
         const context = getContext([]);
 
         render(
           <CellEditor
+            {...cellEditorParams}
             api={api}
             column={column}
             node={rowNode}
@@ -735,8 +710,6 @@ describe('<CellEditor />', function () {
             elementMarkRemoved={actions.elementMarkRemoved}
             drillDown={actions.drillDown}
             addColumn={actions.addColumn}
-            columnApi={columnApi}
-            version="3.4.0"
             timezone="UTC"
             context={context}
           />

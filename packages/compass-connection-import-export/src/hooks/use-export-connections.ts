@@ -1,24 +1,25 @@
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports
+import { promises as fs } from 'node:fs';
 import type React from 'react';
 import { useCallback, useEffect, useState } from 'react';
 import {
-  COMMON_INITIAL_STATE,
-  useImportExportConnectionsCommon,
-} from './common';
-import {
   type ConnectionInfo,
   useConnectionStorageContext,
+  useFolderStorage,
 } from '@mongodb-js/connection-storage/provider';
 // This plugin is an exception from the rule
-// eslint-disable-next-line @typescript-eslint/no-restricted-imports
-import { promises as fs } from 'fs';
+import { usePreference } from '@mongodb-js/compass-preferences-model/provider';
+import { useConnectionsList } from '@mongodb-js/compass-connections/provider';
+import { getConnectionTitle } from '@mongodb-js/connection-info';
 import type {
   ImportExportResult,
   ConnectionShortInfo,
   CommonImportExportState,
 } from './common';
-import { usePreference } from 'compass-preferences-model/provider';
-import { useConnectionsList } from '@mongodb-js/compass-connections/provider';
-import { getConnectionTitle } from '@mongodb-js/connection-info';
+import {
+  COMMON_INITIAL_STATE,
+  useImportExportConnectionsCommon,
+} from './common';
 
 type ExportConnectionsState = CommonImportExportState<ConnectionShortInfo> & {
   removeSecrets: boolean;
@@ -46,7 +47,7 @@ export function useExportConnections({
   open,
   trackingProps,
 }: {
-  finish: (result: ImportExportResult) => void;
+  finish: (result: ImportExportResult, filename?: string) => void;
   open: boolean;
   trackingProps?: Record<string, unknown>;
 }): {
@@ -103,6 +104,9 @@ export function useExportConnections({
     }
   }, [protectConnectionStrings, state.removeSecrets]);
 
+  const folderStorage = useFolderStorage();
+  const enableConnectionFolders = usePreference('enableConnectionFolders');
+
   const { onChangeConnectionList, onChangePassphrase, onCancel } =
     useImportExportConnectionsCommon(setState, finish);
 
@@ -116,12 +120,16 @@ export function useExportConnections({
       // in the UI, we protect users against combining them by disabling the passphrase input.
       const passphrase = removeSecrets ? '' : state.passphrase;
       try {
+        const folderOrganization = enableConnectionFolders
+          ? await folderStorage.load()
+          : undefined;
         const fileContents = await exportConnectionsImpl({
           options: {
             passphrase,
             filterConnectionIds,
             trackingProps,
             removeSecrets,
+            folderOrganization,
           },
         });
         await fs.writeFile(filename, fileContents);
@@ -135,9 +143,17 @@ export function useExportConnections({
         });
         return;
       }
-      finish('succeeded');
+      finish('succeeded', filename);
     })();
-  }, [connectionList, passphrase, removeSecrets, filename, finish]);
+  }, [
+    connectionList,
+    passphrase,
+    removeSecrets,
+    filename,
+    finish,
+    folderStorage,
+    enableConnectionFolders,
+  ]);
 
   const onChangeFilename = useCallback((filename: string) => {
     setState((prevState) => ({

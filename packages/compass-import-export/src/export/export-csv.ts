@@ -1,42 +1,63 @@
-import fs from 'fs';
+import stream, { Readable, type Writable, Transform } from 'node:stream';
 import { EJSON } from 'bson';
 import type { Document } from 'bson';
-import { pipeline } from 'stream/promises';
-import { Transform } from 'stream';
-import type { Readable, Writable } from 'stream';
-import toNS from 'mongodb-ns';
-import type { DataService } from 'mongodb-data-service';
-import type { PreferencesAccess } from 'compass-preferences-model/provider';
+import toNS from '@mongodb-js/mongodb-ns';
+import type { DataService } from '@mongodb-js/mongodb-data-service';
+import type { PreferencesAccess } from '@mongodb-js/compass-preferences-model/provider';
 import Parser from 'stream-json/Parser';
 import StreamValues from 'stream-json/streamers/StreamValues';
-import path from 'path';
-import os from 'os';
 
-import { lookupValueForPath, ColumnRecorder } from './export-utils';
 import {
   stringifyCSVValue,
   formatCSVLine,
   formatCSVValue,
+  formatCSVHeaderName,
 } from '../csv/csv-utils';
+
+import type { Delimiter, Linebreak, PathPart } from '../csv/csv-types';
+import { createDebug } from '../utils/logger';
+import { readableFromWeb, writableFromWeb } from '../utils/web-streams';
 import type {
   ExportAggregation,
   ExportQuery,
   ExportResult,
 } from './export-types';
-
-import { formatCSVHeaderName } from '../csv/csv-utils';
-import type { Delimiter, Linebreak, PathPart } from '../csv/csv-types';
-import { createDebug } from '../utils/logger';
-import type { AggregationCursor, FindCursor } from 'mongodb';
+import { lookupValueForPath, ColumnRecorder } from './export-utils';
 import { createAggregationCursor, createFindCursor } from './export-cursor';
 
 const debug = createDebug('export-csv');
 
-const generateTempFilename = (suffix: string) => {
+const TEMP_FILE_PREFIX = 'export-csv-';
+const STALE_TEMP_FILE_AGE = 24 * 60 * 60 * 1000;
+
+// Temporary files live in the origin private file system. Nothing else cleans
+// it up, so remove files that exports which crashed or got killed left behind.
+async function removeStaleTempFiles(directory: FileSystemDirectoryHandle) {
+  for await (const name of directory.keys()) {
+    if (!name.startsWith(TEMP_FILE_PREFIX)) {
+      continue;
+    }
+    const file = await (await directory.getFileHandle(name)).getFile();
+    if (Date.now() - file.lastModified > STALE_TEMP_FILE_AGE) {
+      await directory.removeEntry(name);
+    }
+  }
+}
+
+async function createTempFile() {
+  const directory = await navigator.storage.getDirectory();
+  // Housekeeping only: another tab can remove its own temp file mid-sweep
+  await removeStaleTempFiles(directory).catch(() => undefined);
   const randomString = Math.random().toString(36).substring(2, 15);
-  const filename = `temp-${randomString}${suffix}`;
-  return path.join(os.tmpdir(), filename);
-};
+  const fileHandle = await directory.getFileHandle(
+    `${TEMP_FILE_PREFIX}${randomString}.jsonl`,
+    { create: true }
+  );
+  return {
+    fileHandle,
+    remove: () => directory.removeEntry(fileHandle.name),
+  };
+}
 
 // First we download all the docs for the query/aggregation to a temporary file
 // while determining the unique set of columns we'll need and their order
@@ -154,7 +175,7 @@ async function _exportCSV({
   });
 
   try {
-    await pipeline(
+    await stream.promises.pipeline(
       [input, rowStream, output],
       ...(abortSignal ? [{ signal: abortSignal }] : [])
     );
@@ -231,43 +252,37 @@ async function loadEJSONFileAndColumns({
   cursor,
   abortSignal,
   progressCallback,
+  tempFile,
 }: {
-  cursor: AggregationCursor | FindCursor;
+  cursor: AsyncIterable<Document>;
   abortSignal?: AbortSignal;
   progressCallback?: (index: number, phase: CSVExportPhase) => void;
-}): Promise<{ filename: string; input: Readable; columns: PathPart[][] }> {
-  // Write the cursor to a temp file containing one ejson doc per line
+  tempFile: Awaited<ReturnType<typeof createTempFile>>;
+}): Promise<{ input: Readable; columns: PathPart[][] }> {
+  // Write the documents to a temp file containing one ejson doc per line
   // while simultaneously determining the unique set of columns in the order
   // we'll have to write to the file.
-  const inputStream = cursor.stream();
-  const filename = generateTempFilename('.jsonl');
-  const output = fs.createWriteStream(filename);
+  const inputStream = Readable.from(cursor);
+  const output = writableFromWeb(await tempFile.fileHandle.createWritable());
 
   const columnStream = new ColumnStream(progressCallback);
 
-  try {
-    await pipeline(
-      [inputStream, columnStream, output],
-      ...(abortSignal ? [{ signal: abortSignal }] : [])
-    );
-  } finally {
-    void cursor.close();
-  }
+  await stream.promises.pipeline(
+    [inputStream, columnStream, output],
+    ...(abortSignal ? [{ signal: abortSignal }] : [])
+  );
 
   const columns = columnStream.getColumns();
 
   debug('columns', JSON.stringify(columns));
 
   // Make a stream of EJSON documents for the temp file
-  const input = fs
-    .createReadStream(filename)
+  const input = readableFromWeb((await tempFile.fileHandle.getFile()).stream())
     .pipe(Parser.parser({ jsonStreaming: true }))
     .pipe(StreamValues.streamValues())
     .pipe(new EJSONStream());
 
-  debug(`writing to ${filename}`);
-
-  return { filename, input, columns };
+  return { input, columns };
 }
 
 export async function exportCSVFromAggregation({
@@ -291,13 +306,15 @@ export async function exportCSVFromAggregation({
     preferences,
   });
 
-  let filename, input, columns;
+  let tempFile, input, columns;
   try {
     try {
-      ({ filename, input, columns } = await loadEJSONFileAndColumns({
+      tempFile = await createTempFile();
+      ({ input, columns } = await loadEJSONFileAndColumns({
         cursor: aggregationCursor,
         abortSignal: exportOptions.abortSignal,
         progressCallback: exportOptions.progressCallback,
+        tempFile,
       }));
     } catch (err: any) {
       if (err.code === 'ABORT_ERR') {
@@ -308,10 +325,6 @@ export async function exportCSVFromAggregation({
         };
       }
       throw err;
-    } finally {
-      // at this point we don't need the cursor anymore, because we've
-      // downloaded all the rows to a temporary file
-      void aggregationCursor.close();
     }
 
     return await _exportCSV({
@@ -320,10 +333,9 @@ export async function exportCSVFromAggregation({
       columns,
     });
   } finally {
-    if (filename) {
-      // clean up the temporary file
-      void fs.promises.rm(filename);
-    }
+    await tempFile?.remove().catch((err) => {
+      debug('failed to remove the temporary file', err);
+    });
   }
 }
 
@@ -345,14 +357,15 @@ export async function exportCSVFromQuery({
     dataService,
   });
 
-  let filename, input, columns;
-
+  let tempFile, input, columns;
   try {
     try {
-      ({ filename, input, columns } = await loadEJSONFileAndColumns({
+      tempFile = await createTempFile();
+      ({ input, columns } = await loadEJSONFileAndColumns({
         cursor: findCursor,
         abortSignal: exportOptions.abortSignal,
         progressCallback: exportOptions.progressCallback,
+        tempFile,
       }));
     } catch (err: any) {
       if (err.code === 'ABORT_ERR') {
@@ -363,10 +376,6 @@ export async function exportCSVFromQuery({
         };
       }
       throw err;
-    } finally {
-      // at this point we don't need the cursor anymore, because we've
-      // downloaded all the rows to a temporary file
-      void findCursor.close();
     }
 
     return await _exportCSV({
@@ -375,9 +384,8 @@ export async function exportCSVFromQuery({
       columns,
     });
   } finally {
-    if (filename) {
-      // clean up the temporary file
-      void fs.promises.rm(filename);
-    }
+    await tempFile?.remove().catch((err) => {
+      debug('failed to remove the temporary file', err);
+    });
   }
 }

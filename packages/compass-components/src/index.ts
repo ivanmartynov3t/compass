@@ -1,23 +1,8 @@
 // IMPORTANT: this import should always be the first one in compass-component
 // main entrypoint to ensure that emotion is reconfigured before any component
 // modules generate their stylesheets
+/* eslint-disable-next-line import/first, import/order */
 import './force-emotion-speedy';
-// -------------------------------
-
-export * from './components/leafygreen';
-export {
-  default as emotion,
-  flush,
-  hydrate,
-  cx,
-  merge,
-  getRegisteredStyles,
-  injectGlobal,
-  keyframes,
-  css,
-  sheet,
-  cache,
-} from '@leafygreen-ui/emotion';
 import ConfirmationModal from './components/modals/confirmation-modal';
 import MarketingModal from './components/modals/marketing-modal';
 import type {
@@ -36,15 +21,35 @@ import {
   WarningSummary,
 } from './components/error-warning-summary';
 import { RadioBoxGroup } from './components/radio-box-group';
+import { ResizeHandle, ResizeDirection } from './components/resize-handle';
+import { Accordion } from './components/accordion';
+import { CollapsibleFieldSet } from './components/collapsible-field-set';
+import { WorkspaceTabs } from './components/workspace-tabs/workspace-tabs';
+import ResizableSidebar, {
+  defaultSidebarWidth,
+} from './components/resizeable-sidebar';
+import IndexIcon from './components/index-icon';
+
+export * from './components/leafygreen';
+export {
+  default as emotion,
+  flush,
+  hydrate,
+  cx,
+  merge,
+  getRegisteredStyles,
+  injectGlobal,
+  keyframes,
+  css,
+  sheet,
+  cache,
+} from '@leafygreen-ui/emotion';
 export {
   SpinLoader,
   SpinLoaderWithLabel,
   CancelLoader,
   ProgressLoaderWithCancel,
 } from './components/loader';
-import { ResizeHandle, ResizeDirection } from './components/resize-handle';
-import { Accordion } from './components/accordion';
-import { CollapsibleFieldSet } from './components/collapsible-field-set';
 export {
   Tab as WorkspaceTab,
   type WorkspaceTabCoreProps,
@@ -53,10 +58,6 @@ export {
   TabThemeProvider,
   useTabTheme,
 } from './components/workspace-tabs/use-tab-theme';
-import { WorkspaceTabs } from './components/workspace-tabs/workspace-tabs';
-import ResizableSidebar, {
-  defaultSidebarWidth,
-} from './components/resizeable-sidebar';
 
 export type {
   ItemAction,
@@ -64,7 +65,11 @@ export type {
   ItemSeparator,
   MenuAction,
 } from './components/actions/types';
-export { splitBySeparator } from './components/actions/utils';
+export {
+  splitBySeparator,
+  isSeparatorMenuAction,
+  isItemActionGroupItem,
+} from './components/actions/utils';
 export type { GroupedItemAction } from './components/actions/item-action-group';
 
 export { ItemActionControls } from './components/actions/item-action-controls';
@@ -74,7 +79,8 @@ export { DropdownMenuButton } from './components/actions/dropdown-menu-button';
 
 export { AssistantAvatar as AssistantSparkleIcon } from '@leafygreen-ui/avatar';
 export { DocumentIcon } from './components/icons/document-icon';
-export { FavoriteIcon } from './components/icons/favorite-icon';
+export { FolderIcon } from './components/icons/folder-icon';
+export { FolderPlusIcon } from './components/icons/folder-plus-icon';
 export { ServerIcon } from './components/icons/server-icon';
 export { NoSavedItemsIcon } from './components/icons/no-saved-items-icon';
 export { PngIcon } from './components/icons/png-icon';
@@ -101,7 +107,6 @@ export { VisuallyHidden } from '@react-aria/visually-hidden';
 export { openToast, closeToast, ToastArea } from './hooks/use-toast';
 
 export { breakpoints, spacing } from '@leafygreen-ui/tokens';
-import IndexIcon from './components/index-icon';
 
 export { default as FormFieldContainer } from './components/form-field-container';
 
@@ -180,7 +185,11 @@ export { Placeholder } from './components/placeholder';
 export { useDOMRect } from './hooks/use-dom-rect';
 export { VirtualGrid } from './components/virtual-grid';
 export { mergeProps } from './utils/merge-props';
-export { focusRing, useFocusRing } from './hooks/use-focus-ring';
+export {
+  focusRing,
+  useFocusRing,
+  focusOutlineColor,
+} from './hooks/use-focus-ring';
 export { useDefaultAction } from './hooks/use-default-action';
 export { useSortControls, useSortedItems } from './hooks/use-sort';
 export * from './hooks/use-formatted-date';
@@ -221,6 +230,8 @@ export {
 export { ChevronCollapse } from './components/chevron-collapse-icon';
 export { formatDate, formatDuration } from './utils/format-date';
 export { compactBytes, compactNumber } from './utils/format';
+export { nbsp } from './utils/nbsp';
+export { getIdSelector } from './utils/id-selector';
 export {
   VirtualList,
   type VirtualListRef,
@@ -228,6 +239,8 @@ export {
   type ItemRenderer as VirtualListItemRenderer,
 } from './components/virtual-list';
 export { SelectList } from './components/select-list';
+export { SelectListWithGroups } from './components/select-list-with-groups';
+export type { SelectGroup } from './components/select-list-with-groups';
 export { ParagraphSkeleton } from '@leafygreen-ui/skeleton-loader';
 export { InsightsChip } from './components/insights-chip';
 export * from './components/drawer-portal';
@@ -253,3 +266,5 @@ export type {
 export { useInitialValue } from './hooks/use-initial-value';
 export { useCurrentValueRef } from './hooks/use-current-value-ref';
 export { useSyncStateOnPropChange } from './hooks/use-sync-state-on-prop-change';
+export { useParsedShellValue } from './hooks/use-parsed-shell-value';
+export type { ParsedShellValue } from './hooks/use-parsed-shell-value';

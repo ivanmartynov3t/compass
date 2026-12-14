@@ -7,7 +7,7 @@ import {
   within,
 } from '@mongodb-js/testing-library-compass';
 import { expect } from 'chai';
-import { Element } from 'hadron-document';
+import { Element } from '@mongodb-js/hadron-document';
 import TypesDropdown from './types-dropdown';
 
 const selectableTypes = [
@@ -33,7 +33,7 @@ const selectableTypes = [
 ];
 
 describe('TypesDropdown', function () {
-  let element;
+  let element: Element;
   beforeEach(function () {
     element = new Element('name', 1, null, false);
     render(<TypesDropdown element={element}></TypesDropdown>);

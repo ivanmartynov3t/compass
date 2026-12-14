@@ -1,28 +1,33 @@
 import React, { type ComponentProps } from 'react';
-import HadronDocument from 'hadron-document';
+import HadronDocument from '@mongodb-js/hadron-document';
 import type { Document } from 'mongodb';
-import { screen, within, userEvent } from '@mongodb-js/testing-library-compass';
+import {
+  screen,
+  within,
+  userEvent,
+  waitFor,
+} from '@mongodb-js/testing-library-compass';
 import { expect } from 'chai';
 import Sinon from 'sinon';
+import { AssistantActionsContext } from '@mongodb-js/compass-assistant';
+import { createSandboxFromDefaultPreferences } from '@mongodb-js/compass-preferences-model';
+import { PreferencesProvider } from '@mongodb-js/compass-preferences-model/provider';
+
+import { ExperimentTestGroups } from '@mongodb-js/compass-telemetry';
+import {
+  renderWithStore,
+  wrapWithExperimentProvider,
+} from '../../../test/configure-store';
+import {
+  MERGE_STAGE_PREVIEW_TEXT,
+  OUT_STAGE_PREVIEW_TEXT,
+} from '../../constants';
+import type { ConfigureStoreOptions } from '../../stores/store';
 import {
   FocusModePreview,
   InputPreview,
   OutputPreview,
 } from './focus-mode-stage-preview';
-import {
-  MERGE_STAGE_PREVIEW_TEXT,
-  OUT_STAGE_PREVIEW_TEXT,
-} from '../../constants';
-import { AssistantActionsContext } from '@mongodb-js/compass-assistant';
-import { createSandboxFromDefaultPreferences } from 'compass-preferences-model';
-import { PreferencesProvider } from 'compass-preferences-model/provider';
-
-import {
-  renderWithStore,
-  wrapWithExperimentProvider,
-} from '../../../test/configure-store';
-import { ExperimentTestGroups } from '@mongodb-js/compass-telemetry';
-import type { ConfigureStoreOptions } from '../../stores/store';
 
 const DEFAULT_PIPELINE: Document[] = [{ $match: { _id: 1 } }, { $limit: 10 }];
 
@@ -50,6 +55,7 @@ const renderOutputPreview = async (
   const experimentVariant = enableSearchActivationP2Experiment
     ? ExperimentTestGroups.searchActivationProgramP2Variant
     : null;
+  await preferences.savePreferences({ enableAtlasSearchIndexes: false });
   if (enableAIAssistant) {
     await preferences.savePreferences(AI_ASSISTANT_PREFERENCES);
   }
@@ -74,33 +80,31 @@ const renderOutputPreview = async (
   return renderWithStore(ui, { pipeline: DEFAULT_PIPELINE });
 };
 
-const renderFocusModePreview = (
+const renderFocusModePreview = async (
   props: Partial<ComponentProps<typeof FocusModePreview>> = {},
   pipeline = DEFAULT_PIPELINE,
   storeOptions: Partial<ConfigureStoreOptions> = {},
   {
-    enableSearchActivationExperiment = false,
-  }: { enableSearchActivationExperiment?: boolean } = {}
+    enableAtlasSearchIndexes = false,
+  }: { enableAtlasSearchIndexes?: boolean } = {}
 ) => {
-  let ui = (
-    <FocusModePreview
-      title=""
-      isLoading={false}
-      stageIndex={-1}
-      stageOperator={null}
-      documents={null}
-      isMissingAtlasOnlyStageSupport={false}
-      onExpand={() => {}}
-      onCollapse={() => {}}
-      {...props}
-    />
+  const preferences = await createSandboxFromDefaultPreferences();
+  await preferences.savePreferences({ enableAtlasSearchIndexes });
+  const ui = (
+    <PreferencesProvider value={preferences}>
+      <FocusModePreview
+        title=""
+        isLoading={false}
+        stageIndex={-1}
+        stageOperator={null}
+        documents={null}
+        isMissingAtlasOnlyStageSupport={false}
+        onExpand={() => {}}
+        onCollapse={() => {}}
+        {...props}
+      />
+    </PreferencesProvider>
   );
-  if (enableSearchActivationExperiment) {
-    ui = wrapWithExperimentProvider(
-      ui,
-      ExperimentTestGroups.searchActivationProgramP1Variant
-    );
-  }
   return renderWithStore(ui, { pipeline, ...storeOptions });
 };
 
@@ -245,12 +249,11 @@ describe('FocusModeStagePreview', function () {
           },
           [],
           {},
-          { enableSearchActivationExperiment: true }
+          { enableAtlasSearchIndexes: true }
         );
 
-        expect(
-          screen.getByTestId('search-index-stale-results-banner')
-        ).to.exist;
+        expect(screen.getByTestId('search-index-stale-results-banner')).to
+          .exist;
       });
 
       it('should show stale results banner for $vectorSearch', async function () {
@@ -263,12 +266,11 @@ describe('FocusModeStagePreview', function () {
           },
           [],
           {},
-          { enableSearchActivationExperiment: true }
+          { enableAtlasSearchIndexes: true }
         );
 
-        expect(
-          screen.getByTestId('search-index-stale-results-banner')
-        ).to.exist;
+        expect(screen.getByTestId('search-index-stale-results-banner')).to
+          .exist;
       });
 
       it('should NOT show stale results banner when showSearchIndexStaleResultsBanner is false', async function () {
@@ -279,9 +281,8 @@ describe('FocusModeStagePreview', function () {
           searchIndexName: 'test-index',
         });
 
-        expect(
-          screen.queryByTestId('search-index-stale-results-banner')
-        ).to.not.exist;
+        expect(screen.queryByTestId('search-index-stale-results-banner')).to.not
+          .exist;
       });
 
       it('should NOT show stale results banner when there are no documents', async function () {
@@ -292,9 +293,8 @@ describe('FocusModeStagePreview', function () {
           searchIndexName: 'test-index',
         });
 
-        expect(
-          screen.queryByTestId('search-index-stale-results-banner')
-        ).to.not.exist;
+        expect(screen.queryByTestId('search-index-stale-results-banner')).to.not
+          .exist;
       });
 
       it('should NOT show stale results banner for non-search stages', async function () {
@@ -307,12 +307,11 @@ describe('FocusModeStagePreview', function () {
           },
           [],
           {},
-          { enableSearchActivationExperiment: true }
+          { enableAtlasSearchIndexes: true }
         );
 
-        expect(
-          screen.queryByTestId('search-index-stale-results-banner')
-        ).to.not.exist;
+        expect(screen.queryByTestId('search-index-stale-results-banner')).to.not
+          .exist;
       });
 
       it('should NOT show stale results banner when experiment is not in variant', async function () {
@@ -323,9 +322,8 @@ describe('FocusModeStagePreview', function () {
           searchIndexName: 'test-index',
         });
 
-        expect(
-          screen.queryByTestId('search-index-stale-results-banner')
-        ).to.not.exist;
+        expect(screen.queryByTestId('search-index-stale-results-banner')).to.not
+          .exist;
       });
     });
   });
@@ -340,7 +338,8 @@ describe('FocusModeStagePreview', function () {
           diagnoseSearchStage: Sinon.spy(),
         }
       );
-      expect(screen.getByTestId('focus-mode-diagnose-search-button')).to.exist;
+      expect(screen.getByRole('button', { name: 'Investigate no results' })).to
+        .exist;
     });
 
     it('does not render the diagnose button when the assistant is disabled and keeps SearchNoResults', async function () {
@@ -348,8 +347,8 @@ describe('FocusModeStagePreview', function () {
         { stageOperator: '$search', documents: [] },
         { enableSearchActivationP2Experiment: true }
       );
-      expect(screen.queryByTestId('focus-mode-diagnose-search-button')).to.not
-        .exist;
+      expect(screen.queryByRole('button', { name: 'Investigate no results' }))
+        .to.not.exist;
       expect(
         screen.getByText(
           'This may be because your search has no results or your search index does not exist.'
@@ -365,7 +364,6 @@ describe('FocusModeStagePreview', function () {
           stageOperator: '$search',
           documents: [],
           stageValue: '{ "index": "movies" }',
-          searchIndexName: 'movies',
           onCloseFocusMode,
         },
         {
@@ -374,13 +372,21 @@ describe('FocusModeStagePreview', function () {
           diagnoseSearchStage,
         }
       );
-      userEvent.click(screen.getByTestId('focus-mode-diagnose-search-button'));
-      expect(onCloseFocusMode).to.have.been.calledOnce;
-      expect(diagnoseSearchStage).to.have.been.calledOnceWith({
-        stageOperator: '$search',
-        indexName: 'movies',
-        stageValue: '{ "index": "movies" }',
+      // Index name is parsed async, so retry the click until it resolves and
+      // reset spies each attempt to assert on a single click
+      await waitFor(() => {
+        diagnoseSearchStage.resetHistory();
+        onCloseFocusMode.resetHistory();
+        userEvent.click(
+          screen.getByRole('button', { name: 'Investigate no results' })
+        );
+        expect(diagnoseSearchStage).to.have.been.calledOnceWith({
+          stageOperator: '$search',
+          indexName: 'movies',
+          stageValue: '{ "index": "movies" }',
+        });
       });
+      expect(onCloseFocusMode).to.have.been.calledOnce;
     });
   });
 
@@ -399,8 +405,8 @@ describe('FocusModeStagePreview', function () {
           interpretAnalyzeOutput: Sinon.spy(),
         }
       );
-      expect(screen.getByTestId('focus-mode-analyze-search-output-button')).to
-        .exist;
+      expect(screen.getByRole('button', { name: 'Analyze & Refine Results' }))
+        .to.exist;
     });
 
     it('does not render the button when the assistant is disabled', async function () {
@@ -411,8 +417,8 @@ describe('FocusModeStagePreview', function () {
         },
         { enableSearchActivationP2Experiment: true }
       );
-      expect(screen.queryByTestId('focus-mode-analyze-search-output-button')).to
-        .not.exist;
+      expect(screen.queryByRole('button', { name: 'Analyze & Refine Results' }))
+        .to.not.exist;
     });
 
     it('does not render the button when score metadata is absent', async function () {
@@ -423,8 +429,8 @@ describe('FocusModeStagePreview', function () {
         },
         { enableSearchActivationP2Experiment: true, enableAIAssistant: true }
       );
-      expect(screen.queryByTestId('focus-mode-analyze-search-output-button')).to
-        .not.exist;
+      expect(screen.queryByRole('button', { name: 'Analyze & Refine Results' }))
+        .to.not.exist;
     });
 
     it('does not render the button when P2 experiment is not enabled', async function () {
@@ -435,8 +441,8 @@ describe('FocusModeStagePreview', function () {
         },
         { enableAIAssistant: true }
       );
-      expect(screen.queryByTestId('focus-mode-analyze-search-output-button')).to
-        .not.exist;
+      expect(screen.queryByRole('button', { name: 'Analyze & Refine Results' }))
+        .to.not.exist;
     });
 
     it('closes focus mode and calls interpretAnalyzeOutput with the correct args when clicked', async function () {
@@ -460,7 +466,7 @@ describe('FocusModeStagePreview', function () {
       );
 
       userEvent.click(
-        screen.getByTestId('focus-mode-analyze-search-output-button')
+        screen.getByRole('button', { name: 'Analyze & Refine Results' })
       );
 
       expect(onCloseFocusMode).to.have.been.calledOnce;

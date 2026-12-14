@@ -3,9 +3,9 @@ import { screen, within, userEvent } from '@mongodb-js/testing-library-compass';
 import { expect } from 'chai';
 import { spy } from 'sinon';
 import type { SinonSpy } from 'sinon';
+import { createElectronPipelineStorage } from '@mongodb-js/my-queries-storage/electron';
 import { renderWithStore } from '../../../../test/configure-store';
 import { PipelineHeader } from '.';
-import { createElectronPipelineStorage } from '@mongodb-js/my-queries-storage/electron';
 
 describe('PipelineHeader', function () {
   let container: HTMLElement;
@@ -33,9 +33,9 @@ describe('PipelineHeader', function () {
   });
 
   it('open saved pipelines button', async function () {
-    const button = within(container).getByTestId(
-      'pipeline-toolbar-open-pipelines-button'
-    );
+    const button = within(container).getByRole('button', {
+      name: 'Open saved pipelines',
+    });
     expect(button).to.exist;
 
     userEvent.click(button);

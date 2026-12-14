@@ -10,9 +10,9 @@ import sinon from 'sinon';
 import { setCodemirrorEditorValue } from '@mongodb-js/compass-editor';
 import { Provider } from 'react-redux';
 
-import { EditSearchIndexDrawerView } from './edit-search-index-drawer-view';
 import { mockSearchIndex } from '../../../test/helpers';
 import { setupStore } from '../../../test/setup-store';
+import { EditSearchIndexDrawerView } from './edit-search-index-drawer-view';
 
 const defaultSearchIndex = mockSearchIndex({
   name: 'testIndex',
@@ -71,10 +71,8 @@ describe('EditSearchIndexDrawerView', function () {
         .exist;
       expect(screen.getByTestId('edit-search-index-drawer-view-editor')).to
         .exist;
-      expect(screen.getByTestId('edit-search-index-drawer-view-cancel-button'))
-        .to.exist;
-      expect(screen.getByTestId('edit-search-index-drawer-view-submit-button'))
-        .to.exist;
+      expect(screen.getByRole('button', { name: 'Cancel' })).to.exist;
+      expect(screen.getByRole('button', { name: 'Save and Rebuild' })).to.exist;
     });
 
     it('shows the index status badge', function () {
@@ -154,9 +152,9 @@ describe('EditSearchIndexDrawerView', function () {
     it('disables submit button when definition has not changed', function () {
       renderEditSearchIndexDrawerView();
 
-      const submitButton = screen.getByTestId(
-        'edit-search-index-drawer-view-submit-button'
-      );
+      const submitButton = screen.getByRole('button', {
+        name: 'Save and Rebuild',
+      });
       // Button is disabled because definition hasn't changed
       expect(submitButton).to.have.attribute('aria-disabled', 'true');
     });
@@ -181,7 +179,7 @@ describe('EditSearchIndexDrawerView', function () {
       });
     });
 
-    it('disables submit button when JSON has schema validation errors', async function () {
+    it('keeps submit button enabled for schema violations reported as warnings', async function () {
       renderEditSearchIndexDrawerView();
 
       const editor = screen.getByTestId('edit-search-index-drawer-view-editor');
@@ -190,12 +188,20 @@ describe('EditSearchIndexDrawerView', function () {
       // Set syntactically valid JSON that violates schema
       await setCodemirrorEditorValue(editor, '{"notAValidProperty": 123}');
 
-      // Wait for validation to run and button to be disabled
+      // Schema violations are advisory: lint markers appear, but the user is
+      // still allowed to save the definition.
       await waitFor(() => {
-        const submitButton = screen.getByTestId(
-          'edit-search-index-drawer-view-submit-button'
+        const lintMarkers = document.querySelectorAll(
+          '.cm-lint-marker-error, .cm-lint-marker-warning'
         );
-        expect(submitButton).to.have.attribute('aria-disabled', 'true');
+        expect(lintMarkers.length).to.be.greaterThan(0);
+      });
+
+      const submitButton = screen.getByRole('button', {
+        name: 'Save and Rebuild',
+      });
+      await waitFor(() => {
+        expect(submitButton).to.have.attribute('aria-disabled', 'false');
       });
     });
 
@@ -210,9 +216,9 @@ describe('EditSearchIndexDrawerView', function () {
 
       // Wait for validation to run and button to be disabled
       await waitFor(() => {
-        const submitButton = screen.getByTestId(
-          'edit-search-index-drawer-view-submit-button'
-        );
+        const submitButton = screen.getByRole('button', {
+          name: 'Save and Rebuild',
+        });
         expect(submitButton).to.have.attribute('aria-disabled', 'true');
       });
     });
@@ -231,9 +237,9 @@ describe('EditSearchIndexDrawerView', function () {
 
       // Wait for validation to complete and button to be enabled
       await waitFor(() => {
-        const submitButton = screen.getByTestId(
-          'edit-search-index-drawer-view-submit-button'
-        );
+        const submitButton = screen.getByRole('button', {
+          name: 'Save and Rebuild',
+        });
         expect(submitButton).to.have.attribute('aria-disabled', 'false');
       });
     });
@@ -331,9 +337,9 @@ describe('EditSearchIndexDrawerView', function () {
     it('disables the submit button and sets the editor to read-only', function () {
       renderEditSearchIndexDrawerView({}, { preferences: { readOnly: true } });
 
-      const submitButton = screen.getByTestId(
-        'edit-search-index-drawer-view-submit-button'
-      );
+      const submitButton = screen.getByRole('button', {
+        name: 'Save and Rebuild',
+      });
       expect(submitButton).to.have.attribute('aria-disabled', 'true');
 
       const editor = screen.getByTestId('edit-search-index-drawer-view-editor');

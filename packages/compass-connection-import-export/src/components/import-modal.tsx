@@ -8,17 +8,20 @@ import {
   spacing,
   openToast,
   SelectList,
+  SelectListWithGroups,
 } from '@mongodb-js/compass-components';
-import { FileInput } from './file-input';
-import { Passphrase } from './passphrase';
+import { usePreference } from '@mongodb-js/compass-preferences-model/provider';
 import type { ImportExportResult } from '../hooks/common';
 import { useOpenModalThroughIpc } from '../hooks/common';
 import { useImportConnections } from '../hooks/use-import-connections';
+import { Passphrase } from './passphrase';
+import { FileInput } from './file-input';
+import { groupByFolder } from './group-by-folder';
 
 const TOAST_TIMEOUT_MS = 5000;
 
 const tableStyles = css({
-  maxHeight: '24vh',
+  maxHeight: '50vh',
   overflow: 'auto',
 });
 
@@ -30,6 +33,11 @@ const SelectListLabel = {
   displayLabelKey: 'displayName',
   ariaLabelKey: 'name',
   name: 'Connection Name',
+} as const;
+
+const SelectListWithGroupsLabel = {
+  ...SelectListLabel,
+  name: 'Folder & connection Name',
 } as const;
 
 export function ImportConnectionsModal({
@@ -79,6 +87,7 @@ export function ImportConnectionsModal({
       connectionList,
       filename,
       passphrase,
+      fileFolders,
     },
   } = useImportConnections({
     finish,
@@ -109,6 +118,26 @@ export function ImportConnectionsModal({
     ];
   }, [connectionList]);
 
+  const enableConnectionFolders = usePreference('enableConnectionFolders');
+  const groups = useMemo(
+    () =>
+      enableConnectionFolders
+        ? groupByFolder(
+            displayConnectionList,
+            fileFolders.folders,
+            fileFolders.folderAssignments
+          )
+        : null,
+    [enableConnectionFolders, displayConnectionList, fileFolders]
+  );
+
+  const listProps = {
+    className: tableStyles,
+    label: groups ? SelectListWithGroupsLabel : SelectListLabel,
+    disabled: inProgress,
+    onChange: onChangeConnectionList,
+  };
+
   return (
     <FormModal
       open={open}
@@ -127,6 +156,10 @@ export function ImportConnectionsModal({
           onChange={onChangeFilename}
           value={filename}
         />
+        <Banner variant="warning">
+          Only import connection files from trusted sources. Imported files may
+          contain sensitive connection details and network configurations.
+        </Banner>
       </FormFieldContainer>
       <FormFieldContainer>
         <Passphrase
@@ -139,22 +172,19 @@ export function ImportConnectionsModal({
           value={passphrase}
         />
       </FormFieldContainer>
-      {connectionList.length > 0 && (
-        <SelectList
-          className={tableStyles}
-          items={displayConnectionList}
-          label={SelectListLabel}
-          disabled={inProgress}
-          onChange={onChangeConnectionList}
-        />
-      )}
+      {connectionList.length > 0 &&
+        (groups ? (
+          <SelectListWithGroups groups={groups} {...listProps} />
+        ) : (
+          <SelectList items={displayConnectionList} {...listProps} />
+        ))}
       {(error && !passphraseRequired && (
         <Banner variant="danger">Error: {error}</Banner>
       )) ||
         (hasSelectedDuplicates && (
           <Banner variant="warning">
-            Some connections are already saved and will be overwritten by
-            importing them
+            Some selected connections already exist and will be overwritten
+            during import.
           </Banner>
         ))}
     </FormModal>

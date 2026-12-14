@@ -2,9 +2,9 @@ import React from 'react';
 import { render, screen, userEvent } from '@mongodb-js/testing-library-compass';
 import { expect } from 'chai';
 import sinon from 'sinon';
+import { PreferencesProvider } from '@mongodb-js/compass-preferences-model/provider';
+import { createSandboxFromDefaultPreferences } from '@mongodb-js/compass-preferences-model';
 import { ValidationEditor } from './validation-editor';
-import { PreferencesProvider } from 'compass-preferences-model/provider';
-import { createSandboxFromDefaultPreferences } from 'compass-preferences-model';
 
 async function renderValidationEditor(
   props: Partial<React.ComponentProps<typeof ValidationEditor>>
@@ -44,8 +44,6 @@ async function renderValidationEditor(
   );
 }
 
-const updateValidationTestId = 'update-validation-button';
-
 describe('ValidationEditor [Component]', function () {
   context(
     'when it is an editable mode but editing is not yet enabled',
@@ -63,10 +61,10 @@ describe('ValidationEditor [Component]', function () {
       it('does not allow to edit the editor', function () {
         expect(screen.getByTestId('validation-editor')).to.exist;
         expect(screen.getByRole('textbox').ariaReadOnly).to.eq('true');
-        expect(screen.getByTestId('enable-edit-validation-button')).to.be
+        expect(screen.getByRole('button', { name: 'Edit rules' })).to.be
           .visible;
         expect(onClickEnableEditRulesSpy).to.not.have.been.called;
-        userEvent.click(screen.getByTestId('enable-edit-validation-button'));
+        userEvent.click(screen.getByRole('button', { name: 'Edit rules' }));
         expect(onClickEnableEditRulesSpy).to.have.been.calledOnce;
       });
     }
@@ -82,9 +80,7 @@ describe('ValidationEditor [Component]', function () {
 
     it('allows to edit the editor', function () {
       expect(screen.getByRole('textbox').ariaReadOnly).to.eq(null);
-      expect(
-        screen.queryByTestId('enable-edit-validation-button')
-      ).to.not.exist;
+      expect(screen.queryByRole('button', { name: 'Edit rules' })).to.not.exist;
     });
   });
 
@@ -97,9 +93,7 @@ describe('ValidationEditor [Component]', function () {
 
     it('sets editor into readonly mode', function () {
       expect(screen.getByRole('textbox').ariaReadOnly).to.eq('true');
-      expect(
-        screen.queryByTestId('enable-edit-validation-button')
-      ).to.not.exist;
+      expect(screen.queryByRole('button', { name: 'Edit rules' })).to.not.exist;
     });
   });
 
@@ -197,7 +191,7 @@ describe('ValidationEditor [Component]', function () {
     });
 
     it('does not allow applying the rules', function () {
-      const applyBtn = screen.queryByTestId(updateValidationTestId);
+      const applyBtn = screen.queryByRole('button', { name: 'Apply' });
       expect(applyBtn).to.not.exist;
     });
   });
@@ -217,7 +211,7 @@ describe('ValidationEditor [Component]', function () {
     });
 
     it('allows to apply changes', function () {
-      const applyBtn = screen.getByTestId(updateValidationTestId);
+      const applyBtn = screen.getByRole('button', { name: 'Apply' });
       expect(applyBtn).to.be.visible;
       expect(applyBtn).to.have.attribute('aria-disabled', 'false');
     });
@@ -239,7 +233,7 @@ describe('ValidationEditor [Component]', function () {
     });
 
     it('disables the apply button and shows a spin loader', function () {
-      const applyBtn = screen.queryByTestId(updateValidationTestId);
+      const applyBtn = screen.queryByTestId('update-validation-button');
       expect(applyBtn).to.be.visible;
       expect(applyBtn).to.have.attribute('aria-disabled', 'true');
     });
@@ -251,15 +245,13 @@ describe('ValidationEditor [Component]', function () {
         serverVersion: '6.0.0',
       });
 
-      expect(
-        screen.queryByTestId('validation-action-error-and-log-option')
-      ).is.null;
+      expect(screen.queryByTestId('validation-action-error-and-log-option')).is
+        .null;
 
       userEvent.click(screen.getByTestId('validation-action-selector'));
 
-      expect(
-        screen.queryByTestId('validation-action-option-error-and-log')
-      ).is.null;
+      expect(screen.queryByTestId('validation-action-option-error-and-log')).is
+        .null;
     });
 
     it('should be visible for server version >=8.1', async function () {
@@ -267,15 +259,13 @@ describe('ValidationEditor [Component]', function () {
         serverVersion: '8.1.0',
       });
 
-      expect(
-        screen.queryByTestId('validation-action-error-and-log-option')
-      ).is.null;
+      expect(screen.queryByTestId('validation-action-error-and-log-option')).is
+        .null;
 
       userEvent.click(screen.getByTestId('validation-action-selector'));
 
-      expect(
-        screen.queryByTestId('validation-action-option-error-and-log')
-      ).is.not.null;
+      expect(screen.queryByTestId('validation-action-option-error-and-log')).is
+        .not.null;
     });
   });
 });

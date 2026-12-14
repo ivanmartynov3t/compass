@@ -2,17 +2,18 @@ import React, { useEffect, useMemo, useState } from 'react';
 import LeafyGreenProvider from '@leafygreen-ui/leafygreen-provider';
 import { ConfirmationModalArea } from '../hooks/use-confirmation';
 import { ToastArea } from '../hooks/use-toast';
+import { StackedComponentProvider } from '../hooks/use-stacked-component';
+import { CopyPasteContextMenu } from '../hooks/use-copy-paste-context-menu';
+import { useFocusOutlineColorVariable } from '../hooks/use-focus-ring';
 import { GuideCueProvider } from './guide-cue/guide-cue';
 import { SignalHooksProvider } from './signal-popover';
 import { RequiredURLSearchParamsProvider } from './links/link';
-import { StackedComponentProvider } from '../hooks/use-stacked-component';
 import {
   type ContextMenuItem,
   type ContextMenuItemGroup,
   ContextMenuProvider,
 } from './context-menu';
 import { DrawerContentProvider } from './drawer-portal';
-import { CopyPasteContextMenu } from '../hooks/use-copy-paste-context-menu';
 import {
   type BSONDisplayOptions,
   BSONDisplayOptionsProvider,
@@ -72,7 +73,7 @@ type CompassComponentsProviderProps = {
 } & {
   onDrawerSectionOpen?: (drawerSectionId: string) => void;
   onDrawerSectionHide?: (drawerSectionId: string) => void;
-} & React.ComponentProps<typeof SignalHooksProvider>;
+} & Omit<React.ComponentProps<typeof SignalHooksProvider>, 'children'>;
 
 const darkModeMediaQuery = (() => {
   return typeof window !== 'undefined' && window.matchMedia
@@ -143,6 +144,7 @@ export const CompassComponentsProvider = ({
   ...signalHooksProviderProps
 }: CompassComponentsProviderProps) => {
   const darkMode = useDarkMode(_darkMode);
+  useFocusOutlineColorVariable(darkMode);
 
   // Leafygreen doesn't accept refs for dom elements so we are required to
   // trigger a state update when the popover ref is resolved. This is very

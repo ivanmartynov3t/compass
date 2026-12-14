@@ -1,12 +1,10 @@
 import type { Document } from 'bson';
 
-import type { DataService } from 'mongodb-data-service';
-import type { Writable } from 'stream';
+import type { DataService } from '@mongodb-js/mongodb-data-service';
 
 export type ImportOptions = {
   dataService: Pick<DataService, 'bulkWrite' | 'insertOne'>;
   ns: string;
-  output?: Writable;
   abortSignal?: AbortSignal;
   progressCallback?: (progress: ImportProgress) => void;
   errorCallback?: (error: ErrorJSON) => void;

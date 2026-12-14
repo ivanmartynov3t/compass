@@ -1,22 +1,24 @@
 import type { Action, Reducer } from 'redux';
 import { getSimplifiedSchema } from '@mongodb-js/mongodb-schema';
-import toNS from 'mongodb-ns';
+import toNS from '@mongodb-js/mongodb-ns';
 import { UUID } from 'bson';
 
-import type { QueryBarThunkAction } from './query-bar-store';
-import { isAction } from '../utils';
-import {
-  mapQueryToFormFields,
-  parseQueryAttributesToFormFields,
-} from '../utils/query';
-import type { QueryFormFields } from '../constants/query-properties';
-import { DEFAULT_FIELD_VALUES } from '../constants/query-bar-store';
 import { openToast } from '@mongodb-js/compass-components';
 import type { AtlasServiceError } from '@mongodb-js/atlas-service/renderer';
 import type { Logger } from '@mongodb-js/compass-logging/provider';
 import { mongoLogId } from '@mongodb-js/compass-logging/provider';
 import type { TrackFunction } from '@mongodb-js/compass-telemetry';
 import type { ConnectionInfo } from '@mongodb-js/compass-connections/provider';
+import { DEFAULT_FIELD_VALUES } from '../constants/query-bar-store';
+import type { QueryFormFields } from '../constants/query-properties';
+import { QUERY_PROPERTIES } from '../constants/query-properties';
+import {
+  isQueryValid,
+  mapQueryToFormFields,
+  parseQueryAttributesToFormFields,
+} from '../utils/query';
+import { isAction } from '../utils';
+import type { QueryBarThunkAction } from './query-bar-store';
 
 type AIQueryStatus = 'ready' | 'fetching' | 'success';
 
@@ -36,6 +38,19 @@ export type AIQueryState = {
  */
 export const AI_INPUT_VISIBLE_STORAGE_KEY =
   'compass_query_bar_ai_input_visible';
+
+// Field strings hold the shell-syntax text as the user typed it, which is
+// what we pass along so the AI can iterate on the existing query.
+function getCurrentQueryContext(fields: QueryFormFields): string | undefined {
+  const context = QUERY_PROPERTIES.map((name) => ({
+    name,
+    value: fields[name].string.trim(),
+  }))
+    .filter(({ value }) => value !== '')
+    .map(({ name, value }) => `${name}: ${value}`)
+    .join('\n');
+  return context || undefined;
+}
 
 function getInitialState(): AIQueryState {
   return {
@@ -199,7 +214,7 @@ export const runAIQuery = (
 
     const {
       aiQuery: { aiQueryRequestId: existingRequestId },
-      queryBar: { namespace },
+      queryBar: { namespace, fields },
     } = getState();
 
     if (existingRequestId !== null) {
@@ -236,9 +251,11 @@ export const runAIQuery = (
       jsonResponse = await atlasAiService.getQueryFromUserInput({
         signal: abortController.signal,
         userInput,
+        connectionId: connectionInfo.id,
         collectionName,
         databaseName,
         schema,
+        currentQuery: getCurrentQueryContext(fields),
         // Provide sample documents when the user has opted in in their settings.
         ...(provideSampleDocuments
           ? {
@@ -298,15 +315,21 @@ export const runAIQuery = (
       return;
     }
 
+    const isCurrentRequest = () =>
+      getState().aiQuery.aiQueryRequestId === requestId;
+
     let query;
     let generatedFields: QueryFormFields;
     try {
       query = jsonResponse?.content?.query;
-      generatedFields = parseQueryAttributesToFormFields(
+      generatedFields = await parseQueryAttributesToFormFields(
         query,
         preferences.getPreferences()
       );
     } catch (err: any) {
+      if (!isCurrentRequest()) {
+        return;
+      }
       trackAndLogFailed({
         errorName: 'could_not_parse_fields',
         statusCode: (err as AtlasServiceError).statusCode,
@@ -323,13 +346,17 @@ export const runAIQuery = (
       return;
     }
 
+    if (!isCurrentRequest()) {
+      return;
+    }
+
     // Error when the response is empty or there is nothing to map.
     if (!generatedFields || Object.keys(generatedFields).length === 0) {
       const aggregation = jsonResponse?.content?.aggregation;
 
       // The query endpoint may return the aggregation property in addition to filter, project, etc..
       // It happens when the AI model couldn't generate a query and tried to fulfill a task with the aggregation.
-      if (aggregation) {
+      if (aggregation?.pipeline) {
         localAppRegistry?.emit('generate-aggregation-from-query', {
           userInput,
           aggregation,
@@ -366,19 +393,25 @@ export const runAIQuery = (
     }
 
     const queryFields = {
-      ...mapQueryToFormFields(
+      ...(await mapQueryToFormFields(
         preferences.getPreferences(),
         DEFAULT_FIELD_VALUES
-      ),
+      )),
       ...generatedFields,
     };
 
+    if (!isCurrentRequest()) {
+      return;
+    }
+
+    const syntaxErrors = !isQueryValid(queryFields);
     log.info(
       mongoLogId(1_001_000_199),
       'AIQuery',
       'AI query request succeeded',
       {
         requestId,
+        syntaxErrors,
         shape: Object.keys(generatedFields),
       }
     );
@@ -386,6 +419,7 @@ export const runAIQuery = (
       'AI Response Generated',
       () => ({
         editor_view_type: 'find' as const,
+        syntax_errors: syntaxErrors,
         query_shape: Object.keys(generatedFields),
         request_id: requestId,
       }),

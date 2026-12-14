@@ -6,24 +6,12 @@ import {
   waitFor,
   within,
 } from '@mongodb-js/testing-library-compass';
-import { AssistantChat } from './assistant-chat';
 import { expect } from 'chai';
-import {
-  createBrokenChat,
-  createMockChat,
-  createSlowTool,
-  createMockToolsTransport,
-} from '../../test/utils';
 import type { ConnectionInfo } from '@mongodb-js/connection-info';
-import type { AllPreferences } from 'compass-preferences-model';
-import {
-  AssistantActionsContext,
-  type AssistantMessage,
-} from '../compass-assistant-provider';
+import type { AllPreferences } from '@mongodb-js/compass-preferences-model';
 import sinon from 'sinon';
 import type { SourceUrlUIPart, TextPart, ToolUIPart } from 'ai';
 import type { AtlasAdminApiService } from '@mongodb-js/atlas-admin-api/provider';
-import { Chat } from '../@ai-sdk/react/chat-react';
 import {
   ToolsControllerProvider,
   ToolsController,
@@ -33,7 +21,23 @@ import {
   type ExperimentTestGroup,
 } from '@mongodb-js/compass-telemetry';
 import { AtlasAuthPlugin } from '@mongodb-js/atlas-service/renderer';
+import {
+  AssistantActionsContext,
+  type AssistantMessage,
+  type ThreadedChat,
+} from '../compass-assistant-provider';
+import {
+  createBrokenChat,
+  createChat,
+  createMockChat,
+  createSlowTool,
+  createMockToolsTransport,
+  getComposerEditor,
+  typeInComposer,
+} from '../../test/utils';
+import { TOOL_DENIAL_REASONS } from '../prompts';
 import { containsText } from './test-helpers';
+import { AssistantChat } from './assistant-chat';
 
 const AtlasLoginPlugin = AtlasAuthPlugin.withMockServices({});
 
@@ -61,6 +65,8 @@ function TestProviders({
 }
 
 describe('AssistantChat', function () {
+  let currentChat: ThreadedChat;
+
   const mockMessages: AssistantMessage[] = [
     {
       id: 'user',
@@ -102,7 +108,7 @@ describe('AssistantChat', function () {
   ];
 
   function renderWithChat(
-    chat: Chat<AssistantMessage>,
+    chat: ThreadedChat,
     {
       connections,
       preferences,
@@ -117,6 +123,7 @@ describe('AssistantChat', function () {
       experimentVariant?: ExperimentTestGroup | null;
     } = {}
   ) {
+    currentChat = chat;
     // The chat component does not use chat.sendMessage() directly, it uses
     // ensureOptInAndSend() via the AssistantActionsContext.
     const ensureOptInAndSendStub = sinon
@@ -150,7 +157,7 @@ describe('AssistantChat', function () {
   it('renders input field and send button', function () {
     renderWithChat(createMockChat({ messages: [] }));
 
-    const inputField = screen.getByPlaceholderText('Ask a question');
+    const inputField = getComposerEditor();
     const sendButton = screen.getByLabelText('Send message');
 
     expect(inputField).to.exist;
@@ -160,17 +167,16 @@ describe('AssistantChat', function () {
   it('input field accepts text input', function () {
     renderWithChat(createMockChat({ messages: [] }));
 
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion
-    const inputField = screen.getByPlaceholderText(
-      'Ask a question'
-    ) as HTMLTextAreaElement;
+    const inputField = getComposerEditor();
 
-    userEvent.type(inputField, 'What is MongoDB?');
+    typeInComposer('What is MongoDB?');
 
-    expect(inputField.value).to.equal('What is MongoDB?');
+    expect(inputField.textContent).to.equal('What is MongoDB?');
   });
 
-  it('displays the disclaimer and welcome text', function () {
+  // TODO(COMPASS-11250): covers the legacy input, which can't render now that
+  // enableSkillsInAssistant is released. Re-enable if the flag is flipped back.
+  it.skip('displays the disclaimer and welcome text', function () {
     renderWithChat(createMockChat({ messages: [] }));
     expect(screen.getByText(/Review answers for accuracy/)).to.exist;
   });
@@ -186,7 +192,9 @@ describe('AssistantChat', function () {
       .exist;
   });
 
-  it('displays loading state when chat status is submitted', function () {
+  // TODO(COMPASS-11250): covers the legacy input, which can't render now that
+  // enableSkillsInAssistant is released. Re-enable if the flag is flipped back.
+  it.skip('displays loading state when chat status is submitted', function () {
     renderWithChat(createMockChat({ messages: [], status: 'submitted' }));
     expect(screen.getByText(/MongoDB Assistant is thinking/)).to.exist;
   });
@@ -206,19 +214,18 @@ describe('AssistantChat', function () {
       'Send message'
     ) as HTMLButtonElement;
 
-    expect(sendButton.getAttribute('aria-disabled')).to.equal('true');
+    expect(sendButton.disabled).to.equal(true);
   });
 
   it('send button is enabled when input has text', function () {
     renderWithChat(createMockChat({ messages: [] }));
 
-    const inputField = screen.getByPlaceholderText('Ask a question');
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion
     const sendButton = screen.getByLabelText(
       'Send message'
     ) as HTMLButtonElement;
 
-    userEvent.type(inputField, 'What is MongoDB?');
+    typeInComposer('What is MongoDB?');
 
     expect(sendButton.disabled).to.be.false;
   });
@@ -226,16 +233,15 @@ describe('AssistantChat', function () {
   it('send button is disabled for whitespace-only input', async function () {
     renderWithChat(createMockChat({ messages: [] }));
 
-    const inputField = screen.getByPlaceholderText('Ask a question');
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion
     const sendButton = screen.getByLabelText(
       'Send message'
     ) as HTMLButtonElement;
 
-    userEvent.type(inputField, '   ');
+    typeInComposer('   ');
 
     await waitFor(() => {
-      expect(sendButton.getAttribute('aria-disabled')).to.equal('true');
+      expect(sendButton.disabled).to.equal(true);
     });
   });
 
@@ -324,34 +330,48 @@ describe('AssistantChat', function () {
       { trackingOptions }
     );
     const { track } = result;
-    const inputField = screen.getByPlaceholderText('Ask a question');
     const sendButton = screen.getByLabelText('Send message');
 
-    userEvent.type(inputField, 'What is aggregation?');
+    typeInComposer('What is aggregation?');
     userEvent.click(sendButton);
 
     await waitFor(() => {
       expect(ensureOptInAndSendStub.called).to.be.true;
       expect(track).to.have.been.calledWith('Assistant Prompt Submitted', {
+        thread_id: currentChat.threadId,
         user_input_length: 'What is aggregation?'.length,
         request_id: 'test-request-id',
       });
     });
   });
 
+  it('does not track a suggested prompt selection for typed messages', async function () {
+    const { result, ensureOptInAndSendStub } = renderWithChat(
+      createMockChat({ messages: [] }),
+      { trackingOptions: { requestId: 'test-request-id' } }
+    );
+
+    typeInComposer('Hello');
+    userEvent.click(screen.getByLabelText('Send message'));
+
+    await waitFor(() => {
+      expect(ensureOptInAndSendStub.called).to.be.true;
+    });
+    expect(result.track).to.not.have.been.calledWith(
+      'Assistant Suggested Prompt Selected'
+    );
+  });
+
   it('clears input field after successful submission', function () {
     renderWithChat(createMockChat({ messages: [] }));
 
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion
-    const inputField = screen.getByPlaceholderText(
-      'Ask a question'
-    ) as HTMLTextAreaElement;
+    const inputField = getComposerEditor();
 
-    userEvent.type(inputField, 'Test message');
-    expect(inputField.value).to.equal('Test message');
+    typeInComposer('Test message');
+    expect(inputField.textContent).to.equal('Test message');
 
     userEvent.click(screen.getByLabelText('Send message'));
-    expect(inputField.value).to.equal('');
+    expect(inputField.textContent).to.equal('');
   });
 
   it('trims whitespace from input before sending', async function () {
@@ -361,14 +381,13 @@ describe('AssistantChat', function () {
     );
     const { track } = result;
 
-    const inputField = screen.getByPlaceholderText('Ask a question');
-
-    userEvent.type(inputField, '  What is sharding?  ');
+    typeInComposer('  What is sharding?  ');
     userEvent.click(screen.getByLabelText('Send message'));
 
     await waitFor(() => {
       expect(ensureOptInAndSendStub.called).to.be.true;
       expect(track).to.have.been.calledWith('Assistant Prompt Submitted', {
+        thread_id: currentChat.threadId,
         user_input_length: 'What is sharding?'.length,
         request_id: 'test-request-id',
       });
@@ -380,7 +399,6 @@ describe('AssistantChat', function () {
       createMockChat({ messages: [] })
     );
 
-    const inputField = screen.getByPlaceholderText('Ask a question');
     const chatForm = screen.getByTestId('assistant-chat-input');
 
     // Test empty input
@@ -388,7 +406,7 @@ describe('AssistantChat', function () {
     expect(ensureOptInAndSendStub.notCalled).to.be.true;
 
     // Test whitespace-only input
-    userEvent.type(inputField, '   ');
+    typeInComposer('   ');
     userEvent.click(chatForm);
     expect(ensureOptInAndSendStub.notCalled).to.be.true;
   });
@@ -416,7 +434,7 @@ describe('AssistantChat', function () {
       const mockTransport = createMockToolsTransport([slowTool]);
 
       // Create a chat with the mock transport
-      const chat = new Chat<AssistantMessage>({
+      const chat = createChat({
         messages: [],
         transport: mockTransport,
       });
@@ -595,10 +613,12 @@ describe('AssistantChat', function () {
       await waitFor(() => {
         expect(track).to.have.callCount(1);
         expect(track).to.have.been.calledWith('Assistant Feedback Submitted', {
+          thread_id: currentChat.threadId,
           feedback: 'positive',
           text: undefined,
           request_id: undefined,
           source: 'performance insights',
+          skills_used: [],
         });
       });
     });
@@ -624,10 +644,12 @@ describe('AssistantChat', function () {
         expect(track).to.have.callCount(1);
 
         expect(track).to.have.been.calledWith('Assistant Feedback Submitted', {
+          thread_id: currentChat.threadId,
           feedback: 'negative',
           text: undefined,
           request_id: undefined,
           source: 'performance insights',
+          skills_used: [],
         });
       });
     });
@@ -663,17 +685,21 @@ describe('AssistantChat', function () {
         expect(track).to.have.callCount(2);
 
         expect(track).to.have.been.calledWith('Assistant Feedback Submitted', {
+          thread_id: currentChat.threadId,
           feedback: 'negative',
           text: undefined,
           request_id: undefined,
           source: 'performance insights',
+          skills_used: [],
         });
 
         expect(track).to.have.been.calledWith('Assistant Feedback Submitted', {
+          thread_id: currentChat.threadId,
           feedback: 'negative',
           text: 'This response was not helpful',
           request_id: undefined,
           source: 'performance insights',
+          skills_used: [],
         });
       });
     });
@@ -702,11 +728,53 @@ describe('AssistantChat', function () {
 
       await waitFor(() => {
         expect(track).to.have.been.calledWith('Assistant Feedback Submitted', {
+          thread_id: currentChat.threadId,
           feedback: 'negative',
           text: undefined,
           request_id: undefined,
           source: 'chat response',
+          skills_used: [],
         });
+      });
+    });
+
+    it('tracks the skills used by the rated message', async function () {
+      const { result } = renderWithChat(
+        createMockChat({
+          messages: [
+            mockMessages[0],
+            {
+              ...mockMessages[1],
+              metadata: {
+                ...mockMessages[1].metadata,
+                skillsUsed: [
+                  'mongodb-schema-design',
+                  'mongodb-query-optimizer',
+                ],
+              },
+            },
+          ],
+        })
+      );
+
+      userEvent.click(
+        within(
+          screen.getByTestId('assistant-message-assistant')
+        ).getByLabelText('Like this message')
+      );
+
+      await waitFor(() => {
+        expect(result.track).to.have.been.calledWith(
+          'Assistant Feedback Submitted',
+          {
+            thread_id: currentChat.threadId,
+            feedback: 'positive',
+            text: undefined,
+            request_id: undefined,
+            source: 'performance insights',
+            skills_used: ['mongodb-schema-design', 'mongodb-query-optimizer'],
+          }
+        );
       });
     });
 
@@ -988,6 +1056,7 @@ describe('AssistantChat', function () {
         expect(track).to.have.been.calledWith(
           'Assistant Confirmation Submitted',
           {
+            thread_id: currentChat.threadId,
             status: 'confirmed',
             source: 'performance insights',
             request_id: undefined,
@@ -1009,6 +1078,7 @@ describe('AssistantChat', function () {
         expect(track).to.have.been.calledWith(
           'Assistant Confirmation Submitted',
           {
+            thread_id: currentChat.threadId,
             status: 'rejected',
             source: 'performance insights',
             request_id: undefined,
@@ -1040,6 +1110,7 @@ describe('AssistantChat', function () {
         expect(track).to.have.been.calledWith(
           'Assistant Confirmation Submitted',
           {
+            thread_id: currentChat.threadId,
             status: 'confirmed',
             source: 'chat response',
             request_id: undefined,
@@ -1088,10 +1159,9 @@ describe('AssistantChat', function () {
     it('displays error banner when error occurs', async function () {
       renderWithChat(createBrokenChat());
 
-      const inputField = screen.getByPlaceholderText('Ask a question');
       const sendButton = screen.getByLabelText('Send message');
 
-      userEvent.type(inputField, 'What is MongoDB?');
+      typeInComposer('What is MongoDB?');
       userEvent.click(sendButton);
 
       await waitFor(() => {
@@ -1106,10 +1176,9 @@ describe('AssistantChat', function () {
 
       renderWithChat(brokenChat);
 
-      const inputField = screen.getByPlaceholderText('Ask a question');
       const sendButton = screen.getByLabelText('Send message');
 
-      userEvent.type(inputField, 'What is MongoDB?');
+      typeInComposer('What is MongoDB?');
       userEvent.click(sendButton);
 
       await waitFor(() => {
@@ -1427,10 +1496,12 @@ describe('AssistantChat', function () {
         expect(addToolApprovalResponseSpy).to.have.been.calledWith({
           id: 'approval-1',
           approved: false,
+          reason: TOOL_DENIAL_REASONS.toolCallingDisabled,
         });
         expect(addToolApprovalResponseSpy).to.have.been.calledWith({
           id: 'approval-2',
           approved: false,
+          reason: TOOL_DENIAL_REASONS.toolCallingDisabled,
         });
       });
     });
@@ -1478,6 +1549,7 @@ describe('AssistantChat', function () {
         expect(addToolApprovalResponseSpy).to.have.been.calledWith({
           id: 'approval-1',
           approved: false,
+          reason: TOOL_DENIAL_REASONS.toolCallingDisabled,
         });
       });
     });

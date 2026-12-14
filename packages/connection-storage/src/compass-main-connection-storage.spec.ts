@@ -1,22 +1,20 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
 import { expect } from 'chai';
-
-import fs from 'fs/promises';
-import path from 'path';
-import os from 'os';
 import { UUID } from 'bson';
 import { sortBy } from 'lodash';
 
-import {
-  initCompassMainConnectionStorage,
-  type CompassMainConnectionStorage,
-  type ConnectionWithLegacyProps,
-  type ConnectionStorageIPCMain,
-} from './compass-main-connection-storage';
 import type { ConnectionInfo } from '@mongodb-js/connection-info';
 import Sinon from 'sinon';
 
 import connection1310 from '../test/fixtures/favorite_connection_1.31.0.json';
 import connection1380 from '../test/fixtures/favorite_connection_1.38.0.json';
+import {
+  CompassMainConnectionStorage,
+  type ConnectionWithLegacyProps,
+  type ConnectionStorageIPCMain,
+} from './compass-main-connection-storage';
 
 function getConnectionFilePath(tmpDir: string, id: string): string {
   const connectionsDir = path.join(tmpDir, 'Connections');
@@ -77,7 +75,7 @@ describe('ConnectionStorage', function () {
       path.join(os.tmpdir(), 'connection-storage-tests')
     );
 
-    connectionStorage = initCompassMainConnectionStorage(tmpDir, ipcMain, true);
+    connectionStorage = new CompassMainConnectionStorage(ipcMain, tmpDir);
   });
 
   afterEach(async function () {
@@ -294,7 +292,7 @@ describe('ConnectionStorage', function () {
           },
         });
       } catch (e) {
-        expect(e).to.have.nested.property('errors[0].message', 'Invalid uuid');
+        expect(e).to.have.nested.property('issues[0].message', 'Invalid UUID');
       }
     });
 
@@ -309,7 +307,7 @@ describe('ConnectionStorage', function () {
           },
         });
       } catch (e) {
-        expect(e).to.have.nested.property('errors[0].message', 'Invalid uuid');
+        expect(e).to.have.nested.property('issues[0].message', 'Invalid UUID');
       }
     });
 
@@ -666,6 +664,26 @@ describe('ConnectionStorage', function () {
 
       const expectedConnections = await connectionStorage.loadAll();
       expect(expectedConnections).to.deep.equal([CONNECTIONS[1]]);
+    });
+
+    it('exports folders passed in options', async function () {
+      const folderId = new UUID().toString();
+      const exportedConnections = await connectionStorage.exportConnections({
+        options: {
+          folderOrganization: {
+            folders: [{ id: folderId, name: 'Work' }],
+            assignments: { [CONNECTIONS[0].id]: folderId },
+          },
+        },
+      });
+      const parsedConnections = JSON.parse(exportedConnections);
+
+      expect(parsedConnections.folders).to.deep.equal([
+        { id: folderId, name: 'Work' },
+      ]);
+      expect(parsedConnections.folderAssignments).to.deep.equal({
+        [CONNECTIONS[0].id]: folderId,
+      });
     });
   });
 

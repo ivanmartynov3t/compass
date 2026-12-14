@@ -1,5 +1,4 @@
 import _ from 'lodash';
-import assert from 'assert';
 import type { Document } from 'bson';
 import {
   Double,
@@ -16,6 +15,7 @@ import {
   MaxKey,
 } from 'bson';
 
+import { getBsonType } from '@mongodb-js/hadron-type-checker';
 import type {
   Delimiter,
   Linebreak,
@@ -26,7 +26,6 @@ import type {
   CSVValue,
   CSVFieldTypeInfo,
 } from './csv-types';
-import { getBsonType } from 'hadron-type-checker';
 
 export function formatCSVValue(
   value: string,
@@ -130,7 +129,7 @@ export function stringifyCSVValue(
     });
   }
 
-  if (['Long', 'Int32', 'Double'].includes(bsonType as string)) {
+  if (['Long', 'Int32', 'Double'].includes(bsonType)) {
     return value.toString();
   }
 
@@ -338,10 +337,9 @@ export function placeValue(
     // on export, but it is possible to hand-craft a broken file like that.
     // (Also checking getBsonType because `new Int32()` also results in an object,
     // but that's not what we mean.)
-    assert(
-      _.isObject(parent) && !getBsonType(parent) && !Array.isArray(parent),
-      'parent must be an object'
-    );
+    if (!_.isObject(parent) || getBsonType(parent) || Array.isArray(parent)) {
+      throw new Error('parent must be an object');
+    }
 
     if (overwrite || (parent as Document)[lastPart.name] === undefined) {
       (parent as Document)[lastPart.name] = value;
@@ -352,7 +350,9 @@ export function placeValue(
     const parent = ensure([]);
 
     // Same story as for the isObject() assertion above.
-    assert(Array.isArray(parent), 'parent must be an array');
+    if (!Array.isArray(parent)) {
+      throw new Error('parent must be an array');
+    }
 
     if (overwrite || parent[lastPart.index] === undefined) {
       parent[lastPart.index] = value;
@@ -575,11 +575,11 @@ export function parseCSVValue(
   // from the dropdown.
 
   if (type === 'binData') {
-    return new Binary(Buffer.from(value, 'base64'), Binary.SUBTYPE_DEFAULT);
+    return Binary.createFromBase64(value, Binary.SUBTYPE_DEFAULT);
   }
 
   if (type === 'md5') {
-    return new Binary(Buffer.from(value, 'base64'), Binary.SUBTYPE_MD5);
+    return Binary.createFromBase64(value, Binary.SUBTYPE_MD5);
   }
 
   if (type === 'timestamp') {
@@ -813,7 +813,7 @@ export function findBrokenCSVTypeExample(
 ) {
   for (const [type, info] of Object.entries(types) as [
     type: CSVParsableFieldType | 'undefined',
-    info: CSVFieldTypeInfo
+    info: CSVFieldTypeInfo,
   ][]) {
     if (!isCompatibleCSVFieldType(selectedType, type)) {
       return info;

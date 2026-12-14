@@ -6,14 +6,14 @@ import {
 } from '@mongodb-js/testing-library-compass';
 import { expect } from 'chai';
 import sinon from 'sinon';
-import HadronDocument from 'hadron-document';
+import HadronDocument from '@mongodb-js/hadron-document';
 import { ObjectId } from 'bson';
+import type { ConnectionInfo } from '@mongodb-js/compass-connections/provider';
+import type { StagePreviewMetadata } from '../utils/search-score-injection';
 import {
   AnalyzeAndRefineResultsButton,
   buildAnalyzeOutputContext,
 } from './search-analyze-output-button';
-import type { ConnectionInfo } from '@mongodb-js/compass-connections/provider';
-import type { StagePreviewMetadata } from '../utils/search-score-injection';
 
 const CONNECTION: ConnectionInfo = {
   id: 'test',
@@ -38,14 +38,17 @@ function renderButton(
 describe('AnalyzeAndRefineResultsButton', function () {
   it('renders the button', async function () {
     await renderButton();
-    expect(screen.getByTestId('analyze-button')).to.exist;
+    expect(screen.getByRole('button', { name: 'Analyze & Refine Results' })).to
+      .exist;
     expect(screen.getByText('Analyze & Refine Results')).to.exist;
   });
 
   it('calls onClick when clicked', async function () {
     const onClick = sinon.stub();
     await renderButton({ onClick });
-    userEvent.click(screen.getByTestId('analyze-button'));
+    userEvent.click(
+      screen.getByRole('button', { name: 'Analyze & Refine Results' })
+    );
     expect(onClick).to.have.been.calledOnce;
   });
 });

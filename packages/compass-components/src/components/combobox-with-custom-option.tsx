@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
-import { Combobox } from './leafygreen';
 import type { ComboboxProps } from '@leafygreen-ui/combobox';
+import { Combobox } from './leafygreen';
 
 type SelectValueType<T extends boolean> = Required<ComboboxProps<T>>['value'];
 type OnChangeType<T extends boolean> = Required<ComboboxProps<T>>['onChange'];
@@ -11,7 +11,7 @@ type ComboboxWithCustomOptionProps<T extends boolean, K> = ComboboxProps<T> & {
 
 export const ComboboxWithCustomOption = <
   M extends boolean,
-  K extends { value: string }
+  K extends { value: string },
 >({
   onChange,
   options: userOptions,
@@ -28,7 +28,7 @@ export const ComboboxWithCustomOption = <
       renderOption(option, index, false)
     );
 
-    if (search && !allOptions.find((x) => x.value.includes(search))) {
+    if (search && !allOptions.some((x) => x.value === search)) {
       _opts.push(
         renderOption({ value: search } as K, allOptions.length + 1, true)
       );

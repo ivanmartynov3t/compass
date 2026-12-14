@@ -1,6 +1,6 @@
-import util from 'util';
-import type { DataService } from 'mongodb-data-service';
-import { connect } from 'mongodb-data-service';
+import util from 'node:util';
+import type { EventEmitter } from 'node:events';
+import { once } from 'node:events';
 import AppRegistry, {
   createActivateHelpers,
 } from '@mongodb-js/compass-app-registry';
@@ -8,18 +8,33 @@ import HadronDocument, {
   DocumentEvents,
   Element,
   type DocumentEventsType,
-} from 'hadron-document';
-import { MongoDBInstance } from 'mongodb-instance-model';
-import type { EventEmitter } from 'events';
-import { once } from 'events';
+} from '@mongodb-js/hadron-document';
+import { MongoDBInstance } from '@mongodb-js/mongodb-instance-model';
+import { connect } from '@mongodb-js/mongodb-data-service';
+import type { DataService } from '@mongodb-js/mongodb-data-service';
 import sinon from 'sinon';
 import chai, { expect } from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import type {
-  CrudStore,
-  CrudStoreOptions,
-  DocumentsPluginServices,
-} from './crud-store';
+import { Int32, Long, Double, Decimal128, ObjectId, Binary } from 'bson';
+import { mochaTestServer } from '@mongodb-js/compass-test-server';
+import {
+  createElectronRecentQueryStorage,
+  createElectronFavoriteQueryStorage,
+} from '@mongodb-js/my-queries-storage';
+import { satisfies } from 'semver';
+import type { Document, WithId } from 'mongodb';
+import type { PreferencesAccess } from '@mongodb-js/compass-preferences-model';
+import { createSandboxFromDefaultPreferences } from '@mongodb-js/compass-preferences-model';
+
+import { createNoopLogger } from '@mongodb-js/compass-logging/provider';
+import type { FieldStoreService } from '@mongodb-js/compass-field-store';
+import {
+  type ConnectionInfoRef,
+  ConnectionScopedAppRegistryImpl,
+} from '@mongodb-js/compass-connections/provider';
+import { createNoopTrack } from '@mongodb-js/compass-telemetry/provider';
+import { createDefaultConnectionInfo } from '@mongodb-js/testing-library-compass';
+import type { TableHeaderType } from './grid-store';
 import {
   findAndModifyWithFLEFallback,
   fetchDocuments,
@@ -29,26 +44,12 @@ import {
   parseInsertDocument,
   parseInsertDocumentArray,
 } from './crud-store';
-import type { InsertDocumentView } from './crud-store';
-import { Int32, Long, Double, Decimal128, ObjectId, Binary } from 'bson';
-import { mochaTestServer } from '@mongodb-js/compass-test-server';
-import {
-  createElectronRecentQueryStorage,
-  createElectronFavoriteQueryStorage,
-} from '@mongodb-js/my-queries-storage';
-import { satisfies } from 'semver';
-import type { PreferencesAccess } from 'compass-preferences-model';
-import { createSandboxFromDefaultPreferences } from 'compass-preferences-model';
-
-import { createNoopLogger } from '@mongodb-js/compass-logging/provider';
-import type { FieldStoreService } from '@mongodb-js/compass-field-store';
-import {
-  type ConnectionInfoRef,
-  ConnectionScopedAppRegistryImpl,
-} from '@mongodb-js/compass-connections/provider';
-import type { TableHeaderType } from './grid-store';
-import { createNoopTrack } from '@mongodb-js/compass-telemetry/provider';
-import { createDefaultConnectionInfo } from '@mongodb-js/testing-library-compass';
+import type {
+  CrudStore,
+  CrudStoreOptions,
+  DocumentsPluginServices,
+  InsertDocumentView,
+} from './crud-store';
 
 const TEST_CONNECTION_INFO = createDefaultConnectionInfo();
 
@@ -72,14 +73,20 @@ chai.use(chaiAsPromised);
 
 const delay = util.promisify(setTimeout);
 
-function waitForStates(store, cbs, timeout = 2000) {
+type CrudState = CrudStore['state'];
+
+function waitForStates(
+  store: CrudStore,
+  cbs: ((state: CrudState, index: number) => void)[],
+  timeout = 2000
+) {
   let numMatches = 0;
-  const states: any[] = [];
+  const states: CrudState[] = [];
   const errors: Error[] = [];
   let unsubscribe: () => void;
 
   const waiter = new Promise((resolve, reject) => {
-    unsubscribe = store.listen((state) => {
+    unsubscribe = store.listen((state: CrudState) => {
       states.push(state);
       try {
         // eslint-disable-next-line callback-return
@@ -131,7 +138,11 @@ function waitForStates(store, cbs, timeout = 2000) {
     });
 }
 
-function waitForState(store, cb, timeout?: number) {
+function waitForState(
+  store: CrudStore,
+  cb: (state: CrudState) => void,
+  timeout?: number
+) {
   return waitForStates(store, [cb], timeout);
 }
 
@@ -348,6 +359,7 @@ describe('store', function () {
           serverError: undefined,
           syntaxError: undefined,
           updateText: '{\n  $set: {\n\n  },\n}',
+          isValidating: false,
         },
         instanceDescription: 'Topology type: Unknown is not writable',
         isDataLake: false,
@@ -450,7 +462,7 @@ describe('store', function () {
         expect(state).to.have.nested.property('insert.insertView', 'list');
       });
 
-      store.toggleInsertDocumentView('list');
+      void store.toggleInsertDocumentView('list');
 
       await listener;
 
@@ -458,7 +470,7 @@ describe('store', function () {
         expect(state).to.have.nested.property('insert.insertView', 'json');
       });
 
-      store.toggleInsertDocumentView('json');
+      void store.toggleInsertDocumentView('json');
 
       await listener;
     });
@@ -468,7 +480,7 @@ describe('store', function () {
         expect(state).to.have.nested.property('insert.insertView', 'json');
         expect(state.insert.editorText).to.include('"foo"');
       });
-      store.toggleInsertDocumentView('json');
+      void store.toggleInsertDocumentView('json');
       await listener;
 
       listener = waitForState(store, (state) => {
@@ -477,7 +489,7 @@ describe('store', function () {
         expect(state.insert.editorText).to.match(/foo:/);
         expect(state.insert.editorText).to.not.include('"foo"');
       });
-      store.toggleInsertDocumentView('shell');
+      void store.toggleInsertDocumentView('shell');
       await listener;
 
       listener = waitForState(store, (state) => {
@@ -486,7 +498,7 @@ describe('store', function () {
           foo: 1,
         });
       });
-      store.toggleInsertDocumentView('json');
+      void store.toggleInsertDocumentView('json');
       await listener;
     });
 
@@ -513,24 +525,26 @@ describe('store', function () {
 
       await store.openInsertDocumentDialog(complexDoc);
 
-      const currentObject = (view: InsertDocumentView) => {
+      const currentObject = async (view: InsertDocumentView) => {
         const { doc, editorText } = store.state.insert;
         return view === 'list'
           ? doc?.generateObject()
-          : parseInsertDocument(view, editorText ?? '').generateObject();
+          : (
+              await parseInsertDocument(view, editorText ?? '')
+            ).generateObject();
       };
 
       const switchTo = async (view: InsertDocumentView) => {
         const listener = waitForState(store, (state) => {
           expect(state).to.have.nested.property('insert.insertView', view);
         });
-        store.toggleInsertDocumentView(view);
+        void store.toggleInsertDocumentView(view);
         await listener;
-        expect(currentObject(view)).to.deep.equal(complexDoc);
+        expect(await currentObject(view)).to.deep.equal(complexDoc);
       };
 
       expect(store.state.insert.insertView).to.equal('shell');
-      expect(currentObject('shell')).to.deep.equal(complexDoc);
+      expect(await currentObject('shell')).to.deep.equal(complexDoc);
 
       await switchTo('json');
       await switchTo('list');
@@ -539,12 +553,60 @@ describe('store', function () {
       await switchTo('json');
       await switchTo('shell');
     });
+
+    it('keeps the dialog closed when it is closed while switching views', async function () {
+      const switching = store.toggleInsertDocumentView('json');
+      store.closeInsertDocumentDialog();
+      await switching;
+
+      expect(store.state.insert.isOpen).to.equal(false);
+    });
+
+    it('keeps the newer text when it is edited while switching views', async function () {
+      const switching = store.toggleInsertDocumentView('json');
+      store.updateInsertDocText('{ bar: 2 }');
+      await switching;
+
+      expect(store.state.insert.editorText).to.equal('{ bar: 2 }');
+      expect(store.state.insert.insertView).to.equal('shell');
+    });
+
+    it('keeps the latest view when an earlier switch finishes after it was requested', async function () {
+      const conversions: {
+        to: InsertDocumentView;
+        resolve: () => void;
+      }[] = [];
+      const convert = store.convertInsertDocument.bind(store);
+      sinon
+        .stub(store, 'convertInsertDocument')
+        .callsFake(async (from, to, doc, editorText) => {
+          await new Promise<void>((resolve) =>
+            conversions.push({ to, resolve })
+          );
+          return convert(from, to, doc, editorText);
+        });
+
+      const toJSON = store.toggleInsertDocumentView('json');
+      const toList = store.toggleInsertDocumentView('list');
+      expect(conversions.map(({ to }) => to)).to.deep.equal(['json', 'list']);
+
+      conversions[0].resolve();
+      await toJSON;
+      expect(store.state.insert.insertView).to.equal('shell');
+
+      conversions[1].resolve();
+      await toList;
+      expect(store.state.insert.insertView).to.equal('list');
+      expect(store.state.insert.doc?.generateObject()).to.deep.equal({
+        foo: new Int32(1),
+      });
+    });
   });
 
   describe('#parseInsertDocument', function () {
-    it('parses a shell document literal', function () {
+    it('parses a shell document literal', async function () {
       expect(
-        parseInsertDocument('shell', '{ foo: 1 }').generateObject()
+        (await parseInsertDocument('shell', '{ foo: 1 }')).generateObject()
       ).to.deep.equal({ foo: new Int32(1) });
     });
 
@@ -553,17 +615,17 @@ describe('store', function () {
       '/foo/',
       'new ObjectId("64eff8f8f8f8f8f8f8f8f8f8")',
     ]) {
-      it(`rejects the object-valued shell expression ${text}`, function () {
-        expect(() => parseInsertDocument('shell', text)).to.throw(
+      it(`rejects the object-valued shell expression ${text}`, async function () {
+        await expect(parseInsertDocument('shell', text)).to.be.rejectedWith(
           'The provided definition is not a valid document.'
         );
       });
     }
 
-    it('rejects object-valued shell expressions in the array case', function () {
-      expect(() =>
+    it('rejects object-valued shell expressions in the array case', async function () {
+      await expect(
         parseInsertDocumentArray('shell', '[{ foo: 1 }, new Date()]')
-      ).to.throw('The provided definition is not a valid document.');
+      ).to.be.rejectedWith('The provided definition is not a valid document.');
     });
   });
 
@@ -588,7 +650,7 @@ describe('store', function () {
 
       it('deletes the document from the collection', async function () {
         const listener = waitForState(store, (state) => {
-          expect(state.docs.length).to.equal(0);
+          expect(state.docs!.length).to.equal(0);
           expect(state.count).to.equal(0);
           expect(state.end).to.equal(0);
         });
@@ -611,7 +673,7 @@ describe('store', function () {
 
       it('deletes the document from the collection', async function () {
         const listener = waitForState(store, (state) => {
-          expect(state.docs.length).to.equal(0);
+          expect(state.docs!.length).to.equal(0);
           expect(state.count).to.equal(0);
           expect(state.end).to.equal(0);
         });
@@ -634,7 +696,7 @@ describe('store', function () {
 
       it('keeps the count as null after the delete', async function () {
         const listener = waitForState(store, (state) => {
-          expect(state.docs.length).to.equal(0);
+          expect(state.docs!.length).to.equal(0);
           expect(state.count).to.equal(null);
           expect(state.end).to.equal(0);
         });
@@ -693,9 +755,9 @@ describe('store', function () {
       });
 
       it('replaces the document in the list', function (done) {
-        const unsubscribe = store.listen((state) => {
-          expect(state.docs[0]).to.not.equal(hadronDoc);
-          expect(state.docs[0].elements.at(1).key === 'new name');
+        const unsubscribe = store.listen((state: CrudState) => {
+          expect(state.docs![0]).to.not.equal(hadronDoc);
+          expect(state.docs![0].elements.at(1)!.key === 'new name');
           unsubscribe();
           done();
         }, store);
@@ -730,10 +792,10 @@ describe('store', function () {
       });
 
       it('updates the document in the list', function (done) {
-        const unsubscribe = store.listen((state) => {
-          expect(state.docs[0]).to.not.equal(hadronDoc);
-          expect(state.docs[0]).to.have.property('elements');
-          expect(state.docs[0].elements.at(2).key).to.equal('new field');
+        const unsubscribe = store.listen((state: CrudState) => {
+          expect(state.docs![0]).to.not.equal(hadronDoc);
+          expect(state.docs![0]).to.have.property('elements');
+          expect(state.docs![0].elements.at(2)!.key).to.equal('new field');
           unsubscribe();
           // Ensure we have enough time for update-blocked or update-error to be called.
           setTimeout(() => done(), 100);
@@ -819,11 +881,13 @@ describe('store', function () {
     context('when update is called on an edited doc', function () {
       const doc = { _id: 'testing', name: 'Beach Sand' };
       const hadronDoc = new HadronDocument(doc);
-      let stub;
+      let stub: sinon.SinonStub;
 
       beforeEach(function () {
         hadronDoc.get('name')?.edit('Desert Sand');
-        stub = sinon.stub(dataService, 'findOneAndUpdate').resolves({});
+        stub = sinon
+          .stub(dataService, 'findOneAndUpdate')
+          .resolves({} as WithId<Document>);
       });
 
       it('has the original value for the edited value in the query', async function () {
@@ -846,12 +910,14 @@ describe('store', function () {
       function () {
         const doc = { _id: 'testing', name: 'Beach Sand', yes: 'no' };
         const hadronDoc = new HadronDocument(doc);
-        let stub;
+        let stub: sinon.SinonStub;
 
         beforeEach(function () {
           store.state.shardKeys = { yes: 1 };
           hadronDoc.get('name')?.edit('Desert Sand');
-          stub = sinon.stub(dataService, 'findOneAndUpdate').resolves({});
+          stub = sinon
+            .stub(dataService, 'findOneAndUpdate')
+            .resolves({} as WithId<Document>);
         });
 
         afterEach(function () {
@@ -898,18 +964,18 @@ describe('store', function () {
       function () {
         const doc = { _id: 'testing', name: 'Beach Sand' };
         const hadronDoc = new HadronDocument(doc);
-        let findOneAndReplaceStub;
-        let findOneAndUpdateStub;
-        let isUpdateAllowedStub;
+        let findOneAndReplaceStub: sinon.SinonStub;
+        let findOneAndUpdateStub: sinon.SinonStub;
+        let isUpdateAllowedStub: sinon.SinonStub;
 
         beforeEach(function () {
           hadronDoc.get('name')?.edit('Desert Sand');
           findOneAndReplaceStub = sinon
             .stub(dataService, 'findOneAndReplace')
-            .resolves({});
+            .resolves({} as WithId<Document>);
           findOneAndUpdateStub = sinon
             .stub(dataService, 'findOneAndUpdate')
-            .resolves({});
+            .resolves({} as WithId<Document>);
           isUpdateAllowedStub = sinon.stub().resolves(false);
           sinon.stub(dataService, 'getCSFLEMode').returns('enabled');
           sinon
@@ -955,7 +1021,7 @@ describe('store', function () {
       void store.openBulkUpdateModal();
 
       await waitForState(store, (state) => {
-        expect(state.bulkUpdate.previewAbortController).to.not.exist;
+        expect(state.bulkUpdate.isValidating).to.equal(false);
       });
 
       const bulkUpdate = store.state.bulkUpdate;
@@ -978,6 +1044,7 @@ describe('store', function () {
           ],
         },
         previewAbortController: undefined,
+        isValidating: false,
         serverError: undefined,
         syntaxError: undefined,
         updateText: '{\n  $set: {\n\n  },\n}',
@@ -989,7 +1056,7 @@ describe('store', function () {
       void store.openBulkUpdateModal();
 
       await waitForState(store, (state) => {
-        expect(state.bulkUpdate.previewAbortController).to.not.exist;
+        expect(state.bulkUpdate.isValidating).to.equal(false);
       });
 
       store.closeBulkUpdateModal();
@@ -1014,6 +1081,7 @@ describe('store', function () {
           ],
         },
         previewAbortController: undefined,
+        isValidating: false,
         serverError: undefined,
         syntaxError: undefined,
         updateText: '{\n  $set: {\n\n  },\n}',
@@ -1134,7 +1202,7 @@ describe('store', function () {
 
       it('replaces the document in the list', async function () {
         const listener = waitForState(store, (state) => {
-          expect(state.docs[0]).to.not.equal(hadronDoc);
+          expect(state.docs![0]).to.not.equal(hadronDoc);
         });
 
         void store.replaceDocument(hadronDoc);
@@ -1166,11 +1234,13 @@ describe('store', function () {
     context('when replace is called on an edited doc', function () {
       const doc = { _id: 'testing', name: 'Beach Sand' };
       const hadronDoc = new HadronDocument(doc);
-      let stub;
+      let stub: sinon.SinonStub;
 
       beforeEach(function () {
         hadronDoc.get('name')?.edit('Desert Sand');
-        stub = sinon.stub(dataService, 'findOneAndReplace').resolves({});
+        stub = sinon
+          .stub(dataService, 'findOneAndReplace')
+          .resolves({} as WithId<Document>);
       });
 
       it('has the original value for the edited value in the query', async function () {
@@ -1188,12 +1258,14 @@ describe('store', function () {
       function () {
         const doc = { _id: 'testing', name: 'Beach Sand', yes: 'no' };
         const hadronDoc = new HadronDocument(doc);
-        let stub;
+        let stub: sinon.SinonStub;
 
         beforeEach(function () {
           store.state.shardKeys = { yes: 1 };
           hadronDoc.get('name')?.edit('Desert Sand');
-          stub = sinon.stub(dataService, 'findOneAndReplace').resolves({});
+          stub = sinon
+            .stub(dataService, 'findOneAndReplace')
+            .resolves({} as WithId<Document>);
         });
 
         afterEach(function () {
@@ -1221,18 +1293,18 @@ describe('store', function () {
       function () {
         const doc = { _id: 'testing', name: 'Beach Sand' };
         const hadronDoc = new HadronDocument(doc);
-        let findOneAndReplaceStub;
-        let findOneAndUpdateStub;
-        let isUpdateAllowedStub;
+        let findOneAndReplaceStub: sinon.SinonStub;
+        let findOneAndUpdateStub: sinon.SinonStub;
+        let isUpdateAllowedStub: sinon.SinonStub;
 
         beforeEach(function () {
           hadronDoc.get('name')?.edit('Desert Sand');
           findOneAndReplaceStub = sinon
             .stub(dataService, 'findOneAndReplace')
-            .resolves({});
+            .resolves({} as WithId<Document>);
           findOneAndUpdateStub = sinon
             .stub(dataService, 'findOneAndUpdate')
-            .resolves({});
+            .resolves({} as WithId<Document>);
           isUpdateAllowedStub = sinon.stub().resolves(false);
           sinon.stub(dataService, 'getCSFLEMode').returns('enabled');
           sinon
@@ -1279,7 +1351,7 @@ describe('store', function () {
 
         it('inserts the document', async function () {
           const listener = waitForState(store, (state) => {
-            expect(state.docs.length).to.equal(1);
+            expect(state.docs!.length).to.equal(1);
             expect(state.count).to.equal(1);
             expect(state.end).to.equal(1);
             expect(state.insert.doc).to.equal(null);
@@ -1310,7 +1382,7 @@ describe('store', function () {
 
         it('inserts the document but does not add to the list', async function () {
           const listener = waitForState(store, (state) => {
-            expect(state.docs.length).to.equal(0);
+            expect(state.docs!.length).to.equal(0);
             expect(state.count).to.equal(0);
             expect(state.insert.doc).to.equal(null);
             expect(state.insert.editorText).to.equal(null);
@@ -1339,14 +1411,14 @@ describe('store', function () {
 
         it('does not insert the document and sets the error', async function () {
           const listener = waitForState(store, (state) => {
-            expect(state.docs.length).to.equal(0);
+            expect(state.docs!.length).to.equal(0);
             expect(state.count).to.equal(0);
             expect(state.insert.doc).to.deep.equal(hadronDoc);
             expect(state.insert.editorText).to.equal(editorText);
             expect(state.insert.isOpen).to.equal(true);
             expect(state.insert.insertView).to.equal('json');
             expect(state.insert.error).to.exist;
-            expect(state.insert.error.message).to.not.be.empty;
+            expect(state.insert.error!.message).to.not.be.empty;
             expect(state.insert.mode).to.equal('error');
           });
 
@@ -1376,14 +1448,14 @@ describe('store', function () {
 
         it('does not insert the document', async function () {
           const listener = waitForState(store, (state) => {
-            expect(state.docs.length).to.equal(0);
+            expect(state.docs!.length).to.equal(0);
             expect(state.count).to.equal(0);
             expect(state.insert.doc).to.deep.equal(hadronDoc);
             expect(state.insert.editorText).to.equal(editorText);
             expect(state.insert.isOpen).to.equal(true);
             expect(state.insert.insertView).to.equal('json');
             expect(state.insert.error).to.exist;
-            expect(state.insert.error.message).to.not.be.empty;
+            expect(state.insert.error!.message).to.not.be.empty;
           });
 
           void store.insertDocument();
@@ -1408,14 +1480,14 @@ describe('store', function () {
 
         it('does not insert the document', async function () {
           const listener = waitForState(store, (state) => {
-            expect(state.docs.length).to.equal(0);
+            expect(state.docs!.length).to.equal(0);
             expect(state.count).to.equal(0);
             expect(state.insert.doc).to.equal(doc);
             expect(state.insert.editorText).to.equal(editorText);
             expect(state.insert.isOpen).to.equal(true);
             expect(state.insert.insertView).to.equal('shell');
             expect(state.insert.error).to.exist;
-            expect(state.insert.error.message).to.not.be.empty;
+            expect(state.insert.error!.message).to.not.be.empty;
           });
 
           store.state.insert.doc = doc;
@@ -1443,15 +1515,15 @@ describe('store', function () {
 
         it('does not insert the document', async function () {
           const listener = waitForState(store, (state) => {
-            expect(state.docs.length).to.equal(0);
+            expect(state.docs!.length).to.equal(0);
             expect(state.count).to.equal(0);
             expect(state.insert.doc).to.deep.equal(hadronDoc);
             expect(state.insert.editorText).to.equal(editorText);
             expect(state.insert.isOpen).to.equal(true);
             expect(state.insert.insertView).to.equal('json');
             expect(state.insert.error).to.exist;
-            expect(state.insert.error.message).to.not.be.empty;
-            expect(state.insert.error.info).not.to.be.empty;
+            expect(state.insert.error!.message).to.not.be.empty;
+            expect(state.insert.error!.info).not.to.be.empty;
           });
 
           void store.insertDocument();
@@ -1500,7 +1572,7 @@ describe('store', function () {
             (state) => {
               // after it refreshed the documents it will update the store again
               expect(state.error).to.equal(null);
-              expect(state.docs.length).to.equal(2);
+              expect(state.docs!.length).to.equal(2);
               expect(state.count).to.equal(2);
               expect(state.end).to.equal(2);
 
@@ -1544,7 +1616,7 @@ describe('store', function () {
 
         it('inserts both documents but does not add to the list', async function () {
           const listener = waitForState(store, (state) => {
-            expect(state.docs.length).to.equal(0);
+            expect(state.docs!.length).to.equal(0);
             expect(state.count).to.equal(0);
             expect(state.end).to.equal(0);
             expect(state.insert.doc).to.equal(null);
@@ -1603,7 +1675,7 @@ describe('store', function () {
 
       it('does not insert the document', async function () {
         const listener = waitForState(store, (state) => {
-          expect(state.docs.length).to.equal(0);
+          expect(state.docs!.length).to.equal(0);
           expect(state.count).to.equal(0);
           expect(state.insert.doc?.generateObject()).to.deep.equal({});
           expect(state.insert.editorText).to.deep.equal(docs);
@@ -1636,7 +1708,7 @@ describe('store', function () {
     context('when clone is true', function () {
       it('removes _id from the document', async function () {
         const listener = waitForState(store, (state) => {
-          expect(state.insert.doc.elements.at(0).key).to.equal('name');
+          expect(state.insert.doc!.elements.at(0)!.key).to.equal('name');
         });
 
         void store.openInsertDocumentDialog(doc, true);
@@ -1648,7 +1720,7 @@ describe('store', function () {
     context('when clone is false', function () {
       it('does not remove _id from the document', async function () {
         const listener = waitForState(store, (state) => {
-          expect(state.insert.doc.elements.at(0).key).to.equal('_id');
+          expect(state.insert.doc!.elements.at(0)!.key).to.equal('_id');
         });
 
         void store.openInsertDocumentDialog(doc, false);
@@ -1658,9 +1730,9 @@ describe('store', function () {
     });
 
     context('with CSFLE connection', function () {
-      let getCSFLEMode;
-      let knownSchemaForCollection;
-      let isUpdateAllowed;
+      let getCSFLEMode: sinon.SinonStub;
+      let knownSchemaForCollection: sinon.SinonStub;
+      let isUpdateAllowed: sinon.SinonStub;
 
       beforeEach(function () {
         knownSchemaForCollection = sinon.stub();
@@ -1941,7 +2013,7 @@ describe('store', function () {
             (state) => {
               expect(state.error).to.equal(null);
               expect(state.docs).to.have.length(2);
-              expect(state.docs[0].doc.name).to.equal('testing1');
+              expect(state.docs![0].doc.name).to.equal('testing1');
               expect(state.debouncingLoad).to.equal(false);
               expect(state.count).to.equal(2);
               expect(state.start).to.equal(1);
@@ -1967,7 +2039,7 @@ describe('store', function () {
             (state) => {
               expect(state.error).to.equal(null);
               expect(state.docs).to.have.length(2);
-              expect(state.docs[0].doc.name).to.equal('testing2');
+              expect(state.docs![0].doc.name).to.equal('testing2');
               expect(state.debouncingLoad).to.equal(false);
               expect(state.count).to.equal(2);
               expect(state.start).to.equal(1);
@@ -1978,6 +2050,41 @@ describe('store', function () {
           void store.refreshDocuments();
 
           await listener;
+        });
+
+        it('fetches only once when refreshed twice with a default sort order', async function () {
+          await preferences.savePreferences({
+            defaultSortOrder: '{ _id: -1 }',
+          });
+          const findSpy = sinon.spy(store.dataService, 'find');
+
+          await Promise.all([
+            store.refreshDocuments(),
+            store.refreshDocuments(),
+          ]);
+
+          // Shard key lookup also uses find, so only count document fetches
+          const documentFetches = findSpy
+            .getCalls()
+            .filter((call) => call.args[0] === 'compass-crud.test');
+          expect(documentFetches).to.have.length(1);
+        });
+
+        it('does not fetch when cancelled while validating the default sort order', async function () {
+          await preferences.savePreferences({
+            defaultSortOrder: '{ _id: -1 }',
+          });
+          const findSpy = sinon.spy(store.dataService, 'find');
+
+          const refreshing = store.refreshDocuments();
+          store.cancelOperation();
+          await refreshing;
+
+          expect(findSpy).to.not.have.been.called;
+          expect(store.state.status).to.equal('error');
+          expect(store.state.error?.message).to.equal(
+            'This operation was aborted'
+          );
         });
 
         it('emits documents-refreshed event on the global app registry', async function () {
@@ -2112,18 +2219,25 @@ describe('store', function () {
       });
 
       it('aborts the queries', async function () {
-        const spy = sinon.spy(dataService, 'aggregate');
+        // Fetching is published before the queries start, so cancel from
+        // inside the count aggregate to make sure we abort in-flight queries
+        const aggregate = dataService.aggregate.bind(dataService);
+        const spy = sinon
+          .stub(dataService, 'aggregate')
+          .callsFake((...args: Parameters<DataService['aggregate']>) => {
+            const result = aggregate(...args);
+            store.cancelOperation();
+            return result;
+          });
 
         const listener = waitForStates(store, [
           (state) => {
-            // cancel the operation as soon as the query starts
+            expect(state.debouncingLoad).to.equal(true);
             expect(state.status).to.equal('fetching');
             expect(state.count).to.be.null;
             expect(state.loadingCount).to.be.true; // initially count is still loading
             expect(state.error).to.be.null;
             expect(state.abortController).to.not.be.null;
-
-            store.cancelOperation();
           },
 
           (state) => {
@@ -2134,7 +2248,7 @@ describe('store', function () {
           (state) => {
             // the operation should fail
             expect(state.status).to.equal('error');
-            expect(state.error.message).to.equal('This operation was aborted');
+            expect(state.error!.message).to.equal('This operation was aborted');
             expect(state.abortController).to.be.null;
             expect(state.loadingCount).to.be.false; // eventually count loads
           },
@@ -2154,7 +2268,7 @@ describe('store', function () {
 
   describe('#getPage', function () {
     let store: CrudStore;
-    let findSpy;
+    let findSpy: sinon.SinonSpy;
 
     beforeEach(async function () {
       const plugin = activatePlugin();
@@ -2280,7 +2394,7 @@ describe('store', function () {
     it('returns documents in view order', async function () {
       const listener = waitForState(store, (state) => {
         expect(state.docs).to.have.lengthOf(4);
-        expect(state.docs.map((doc) => doc.generateObject())).to.deep.equal([
+        expect(state.docs!.map((doc) => doc.generateObject())).to.deep.equal([
           { _id: '003', cat: 'amy' },
           { _id: '002', cat: 'chashu' },
           { _id: '001', cat: 'nori' },
@@ -2295,12 +2409,12 @@ describe('store', function () {
   });
 
   describe('#findAndModifyWithFLEFallback', function () {
-    let dataServiceStub;
-    let findFake;
-    let findOneAndReplaceFake;
-    let findOneAndUpdateFake;
-    let updateOneFake;
-    let replaceOneFake;
+    let dataServiceStub: DataService;
+    let findFake: sinon.SinonStub;
+    let findOneAndReplaceFake: sinon.SinonStub;
+    let findOneAndUpdateFake: sinon.SinonStub;
+    let updateOneFake: sinon.SinonStub;
+    let replaceOneFake: sinon.SinonStub;
 
     const updatedDocument = { _id: 1234, name: 'document_12345' };
 
@@ -2316,7 +2430,7 @@ describe('store', function () {
         findOneAndUpdate: findOneAndUpdateFake,
         updateOne: updateOneFake,
         replaceOne: replaceOneFake,
-      };
+      } as unknown as DataService;
     });
 
     afterEach(function () {
@@ -2711,8 +2825,10 @@ describe('store', function () {
   });
 
   describe('saveUpdateQuery', function () {
-    let favoriteQueriesStorage;
-    let saveQueryStub;
+    let favoriteQueriesStorage: ReturnType<
+      typeof compassFavoriteQueryStorageAccess.getStorage
+    >;
+    let saveQueryStub: sinon.SinonStub;
     let store: CrudStore;
 
     beforeEach(function () {
@@ -2755,7 +2871,7 @@ describe('store', function () {
 
   describe('updateBulkUpdatePreview', function () {
     context('with isUpdatePreviewSupported=false', function () {
-      let previewUpdateStub;
+      let previewUpdateStub: sinon.SinonStub;
       let store: CrudStore;
 
       beforeEach(function () {
@@ -2788,6 +2904,7 @@ describe('store', function () {
             changes: [],
           },
           previewAbortController: undefined,
+          isValidating: false,
           serverError: undefined,
           syntaxError: undefined,
           updateText: '{ $set: { anotherField: 2 } }',
@@ -2805,7 +2922,7 @@ describe('store', function () {
           'SyntaxError'
         );
         expect(store.state.bulkUpdate.syntaxError?.message).to.equal(
-          'Unexpected token (2:25) in (\n{ $set: { anotherField:  } }\n)'
+          'Unexpected token (1:25) in { $set: { anotherField:  } }'
         );
 
         await store.updateBulkUpdatePreview('{ $set: { anotherField: 2 } }');
@@ -2818,15 +2935,45 @@ describe('store', function () {
             changes: [],
           },
           previewAbortController: undefined,
+          isValidating: false,
           serverError: undefined,
           syntaxError: undefined,
           updateText: '{ $set: { anotherField: 2 } }',
         });
       });
+
+      it('stores the new text immediately and ignores stale validation results', async function () {
+        await store.openBulkUpdateModal();
+
+        const stale = store.updateBulkUpdatePreview('{ $set: { a:  } }');
+        expect(store.state.bulkUpdate.updateText).to.equal('{ $set: { a:  } }');
+        expect(store.state.bulkUpdate.isValidating).to.equal(true);
+
+        const latest = store.updateBulkUpdatePreview('{ $set: { b: 1 } }');
+        await Promise.all([stale, latest]);
+
+        expect(store.state.bulkUpdate.updateText).to.equal(
+          '{ $set: { b: 1 } }'
+        );
+        expect(store.state.bulkUpdate.syntaxError).to.not.exist;
+        expect(store.state.bulkUpdate.isValidating).to.equal(false);
+      });
+
+      it('does not run the update while validation is pending', async function () {
+        const updateManyStub = sinon.stub().resolves();
+        dataService.updateMany = updateManyStub;
+        await store.openBulkUpdateModal();
+
+        const pending = store.updateBulkUpdatePreview('{ $set: { b: 1 } }');
+        await store.runBulkUpdate();
+        await pending;
+
+        expect(updateManyStub.called).to.be.false;
+      });
     });
 
     context('with isUpdatePreviewSupported=true', function () {
-      let previewUpdateStub;
+      let previewUpdateStub: sinon.SinonStub;
       let store: CrudStore;
 
       beforeEach(function () {
@@ -2846,7 +2993,7 @@ describe('store', function () {
       });
 
       it('calls dataService.previewUpdate()', async function () {
-        void store.openBulkUpdateModal();
+        await store.openBulkUpdateModal();
         mockQueryBar.getLastAppliedQuery.returns({ filter: { field: 1 } });
         await store.updateBulkUpdatePreview('{ $set: { anotherField: 2 } }');
 
@@ -2864,6 +3011,7 @@ describe('store', function () {
             ],
           },
           previewAbortController: undefined,
+          isValidating: false,
           serverError: undefined,
           syntaxError: undefined,
           updateText: '{ $set: { anotherField: 2 } }',
@@ -2873,8 +3021,10 @@ describe('store', function () {
   });
 
   describe('saveRecentQueryQuery', function () {
-    let recentQueriesStorage;
-    let saveQueryStub;
+    let recentQueriesStorage: ReturnType<
+      typeof compassRecentQueryStorageAccess.getStorage
+    >;
+    let saveQueryStub: sinon.SinonStub;
     let store: CrudStore;
 
     beforeEach(function () {

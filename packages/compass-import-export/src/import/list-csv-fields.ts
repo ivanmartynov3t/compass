@@ -1,4 +1,4 @@
-import type { Readable } from 'stream';
+import type { Readable } from 'node:stream';
 import Papa from 'papaparse';
 import stripBomStream from 'strip-bom-stream';
 
@@ -39,6 +39,7 @@ export async function listCSVFields({
 
     const validator = new Utf8Validator();
 
+    input.once('error', reject);
     validator.once('error', function (err: any) {
       reject(err);
     });

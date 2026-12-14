@@ -6,11 +6,11 @@ import {
 } from '@mongodb-js/testing-library-compass';
 import { expect } from 'chai';
 import sinon from 'sinon';
-import ServerErrorBanner from './server-error-banner';
 import { AssistantActionsContext } from '@mongodb-js/compass-assistant';
 import type { ConnectionInfo } from '@mongodb-js/compass-connections/provider';
 import { ExperimentTestGroups } from '@mongodb-js/compass-telemetry';
 import { wrapWithExperimentProvider } from '../../test/configure-store';
+import ServerErrorBanner from './server-error-banner';
 
 const CONNECTION: ConnectionInfo = {
   id: 'test',
@@ -39,7 +39,7 @@ function renderBanner(
   };
 
   const element = (
-    <AssistantActionsContext.Provider value={actionsContext as any}>
+    <AssistantActionsContext.Provider value={actionsContext}>
       <ServerErrorBanner
         message={ERROR_MESSAGE}
         searchIndexName={null}
@@ -71,8 +71,7 @@ describe('ServerErrorBanner', function () {
         stageValue: '{ "index": "default" }',
         withP2Experiment: false,
       });
-      expect(screen.queryByTestId('server-error-banner-debug-button')).to.not
-        .exist;
+      expect(screen.queryByRole('button', { name: 'Debug' })).to.not.exist;
     });
 
     it('does not show the Debug button for non-$search stages', async function () {
@@ -85,7 +84,7 @@ describe('ServerErrorBanner', function () {
           withP2Experiment: true,
         });
         expect(
-          screen.queryByTestId('server-error-banner-debug-button'),
+          screen.queryByRole('button', { name: 'Debug' }),
           `expected no debug button for ${stageOperator}`
         ).to.not.exist;
       }
@@ -100,8 +99,7 @@ describe('ServerErrorBanner', function () {
         },
         { enableGenAIFeatures: false }
       );
-      expect(screen.queryByTestId('server-error-banner-debug-button')).to.not
-        .exist;
+      expect(screen.queryByRole('button', { name: 'Debug' })).to.not.exist;
     });
 
     it('shows the Debug button and calls debugSearchError with stage context when clicked', async function () {
@@ -116,9 +114,7 @@ describe('ServerErrorBanner', function () {
         withP2Experiment: true,
       });
 
-      const debugButton = screen.getByTestId(
-        'server-error-banner-debug-button'
-      );
+      const debugButton = screen.getByRole('button', { name: 'Debug' });
       expect(debugButton).to.exist;
 
       userEvent.click(debugButton);
@@ -128,6 +124,60 @@ describe('ServerErrorBanner', function () {
         errorMessage: ERROR_MESSAGE,
         stageValue,
       });
+    });
+  });
+
+  describe('Edit Search Index link (Phase 1) vs Debug button (Phase 2)', function () {
+    it('shows the Edit Search Index link for index definition errors when only P1 is enabled', async function () {
+      const onEditSearchIndexClick = sinon.spy();
+      const element = (
+        <AssistantActionsContext.Provider
+          value={{ debugSearchError: sinon.stub() }}
+        >
+          <ServerErrorBanner
+            message={ERROR_MESSAGE}
+            searchIndexName="test-index"
+            dataTestId="test-banner"
+            onEditSearchIndexClick={onEditSearchIndexClick}
+          />
+        </AssistantActionsContext.Provider>
+      );
+
+      await renderWithActiveConnection(element, CONNECTION, {
+        preferences: { ...AI_PREFERENCES, enableAtlasSearchIndexes: true },
+      });
+
+      expect(screen.getByText('Edit Search Index')).to.exist;
+      expect(screen.queryByRole('button', { name: 'Debug' })).to.not.exist;
+    });
+
+    it('shows the Debug button instead of the Edit Search Index link when P2 is enabled, even if the P1 whitelist also matches', async function () {
+      const debugSearchError = sinon.stub();
+      const onEditSearchIndexClick = sinon.spy();
+      const element = (
+        <AssistantActionsContext.Provider value={{ debugSearchError }}>
+          <ServerErrorBanner
+            message={ERROR_MESSAGE}
+            searchIndexName="test-index"
+            dataTestId="test-banner"
+            onEditSearchIndexClick={onEditSearchIndexClick}
+            stageOperator="$search"
+            stageValue='{ "index": "default" }'
+          />
+        </AssistantActionsContext.Provider>
+      );
+
+      await renderWithActiveConnection(
+        wrapWithExperimentProvider(
+          element,
+          ExperimentTestGroups.searchActivationProgramP2Variant
+        ),
+        CONNECTION,
+        { preferences: { ...AI_PREFERENCES, enableAtlasSearchIndexes: true } }
+      );
+
+      expect(screen.queryByText('Edit Search Index')).to.not.exist;
+      expect(screen.getByRole('button', { name: 'Debug' })).to.exist;
     });
   });
 });

@@ -7,10 +7,18 @@ import {
   createDefaultConnectionInfo,
   wait,
   render,
+  userEvent,
 } from '@mongodb-js/testing-library-compass';
 import React from 'react';
-import { getDataServiceForConnection } from './connections-store-redux';
 import { type ConnectionInfo } from '@mongodb-js/connection-info';
+import {
+  InMemoryConnectionStorage,
+  InMemoryFolderStorage,
+} from '@mongodb-js/connection-storage/provider';
+import {
+  getDataServiceForConnection,
+  validateFolderName,
+} from './connections-store-redux';
 
 const mockConnections = [
   {
@@ -100,7 +108,7 @@ describe('CompassConnections store', function () {
 
       await connectPromise;
 
-      expect(screen.getByText('Connected to localhost:27017')).to.exist;
+      expect(await screen.findByText('Connected to localhost:27017')).to.exist;
 
       // Saved after connect
       const storedConnectionAfterConnect = await connectionStorage.load({
@@ -500,7 +508,9 @@ describe('CompassConnections store', function () {
       ).to.have.property('savedConnectionType', 'recent');
 
       expect(
-        screen.getByText(`Connected to ${mockConnections[0].favorite.name}`)
+        await screen.findByText(
+          `Connected to ${mockConnections[0].favorite.name}`
+        )
       ).to.exist;
     });
 
@@ -555,6 +565,58 @@ describe('CompassConnections store', function () {
       await connectPromise;
 
       expect(track).to.have.been.calledWith('Connection Disconnected');
+      await waitFor(() => {
+        expect(screen.queryByText(/Connecting to/)).to.not.exist;
+      });
+    });
+  });
+
+  describe('#disconnect while connection options are being prepared', function () {
+    it('does not start the driver connection', async function () {
+      const connectFn = sinon.stub().resolves({});
+      const { connectionsStore } = renderCompassConnections({ connectFn });
+
+      const connectionInfo = createDefaultConnectionInfo();
+      // connect runs synchronously up to the async option adjustments, so this
+      // disconnect lands while they are still in progress
+      const connectPromise = connectionsStore.actions.connect(connectionInfo);
+      connectionsStore.actions.disconnect(connectionInfo.id);
+      await connectPromise;
+
+      expect(connectFn).to.not.have.been.called;
+      expect(
+        connectionsStore.getState().connections.byId[connectionInfo.id]?.status
+      ).to.not.equal('connected');
+    });
+
+    it('does not connect when cancelled from the toast while encryption settings are parsed', async function () {
+      const connectFn = sinon.stub().resolves({});
+      const { connectionsStore } = renderCompassConnections({ connectFn });
+
+      const connectionInfo: ConnectionInfo = {
+        ...createDefaultConnectionInfo(),
+        connectionOptions: {
+          connectionString: 'mongodb://localhost:27017',
+          fleOptions: {
+            storeCredentials: false,
+            autoEncryption: {
+              keyVaultNamespace: 'db.keyVault',
+              kmsProviders: { local: { key: 'A'.repeat(128) } },
+              // Saved as text, so it's parsed again before connecting
+              encryptedFieldsMap: {
+                '$compass.error': null,
+                '$compass.rawText': `{ 'db.coll': { fields: [{ path: 'ssn', keyId: UUID("28bbc608-524e-4717-9246-33633361788e"), bsonType: 'string' }] } }`,
+              },
+            },
+          },
+        },
+      };
+
+      const connectPromise = connectionsStore.actions.connect(connectionInfo);
+      userEvent.click(await screen.findByTestId('cancel-connection-button'));
+      await connectPromise;
+
+      expect(connectFn).to.not.have.been.called;
       await waitFor(() => {
         expect(screen.queryByText(/Connecting to/)).to.not.exist;
       });
@@ -810,6 +872,107 @@ describe('CompassConnections store', function () {
       expect(stored?.connectionOptions.oidc?.serializedState).to.equal(
         'token-data'
       );
+    });
+  });
+
+  describe('validateFolderName', function () {
+    const invalidCharactersMessage =
+      'Folder name can\'t contain / \\ < > : " | ? *.';
+
+    it('rejects an empty or whitespace-only name', function () {
+      expect(validateFolderName('', [])).to.equal("Folder name can't be empty");
+      expect(validateFolderName('   ', [])).to.equal(
+        "Folder name can't be empty"
+      );
+    });
+
+    it('rejects a name that already exists, case-insensitively', function () {
+      expect(validateFolderName('Work', ['work'])).to.equal(
+        'A folder with this name already exists'
+      );
+    });
+
+    it('names the whole restricted set whichever one is used', function () {
+      expect(validateFolderName('a/b', [])).to.equal(invalidCharactersMessage);
+      expect(validateFolderName('a\\b', [])).to.equal(invalidCharactersMessage);
+      expect(validateFolderName('a?b', [])).to.equal(invalidCharactersMessage);
+      expect(validateFolderName('a<b*c', [])).to.equal(
+        invalidCharactersMessage
+      );
+    });
+
+    it('rejects control characters', function () {
+      expect(validateFolderName('a\u0000b', [])).to.equal(
+        invalidCharactersMessage
+      );
+    });
+
+    it('allows unicode and internal spaces', function () {
+      expect(validateFolderName('Проекты 2024', [])).to.be.undefined;
+    });
+  });
+
+  describe('importConnections', function () {
+    const content = JSON.stringify({
+      connections: [],
+      folders: [{ id: 'f1', name: 'Work' }],
+      folderAssignments: { c1: 'f1' },
+    });
+
+    it('imports folders for the imported connections', async function () {
+      const folderStorage = new InMemoryFolderStorage();
+      const { connectionsStore } = renderCompassConnections({
+        preferences: { enableConnectionFolders: true },
+        folderStorage,
+      });
+
+      await connectionsStore.actions.importConnections({
+        content,
+        options: { filterConnectionIds: ['c1'] },
+      });
+
+      const { folders, assignments } = await folderStorage.load();
+      expect(folders).to.have.lengthOf(1);
+      expect(folders[0].name).to.equal('Work');
+      expect(assignments.c1).to.equal(folders[0].id);
+    });
+
+    it('reports a partial failure and still reloads connections', async function () {
+      const connectionStorage = new InMemoryConnectionStorage();
+      const importConnectionsStub = sinon
+        .stub(connectionStorage, 'importConnections')
+        .resolves();
+      const loadAllSpy = sinon.spy(connectionStorage, 'loadAll');
+      const folderStorage = new InMemoryFolderStorage();
+      sinon.stub(folderStorage, 'save').rejects(new Error('disk full'));
+      const { connectionsStore } = renderCompassConnections({
+        preferences: { enableConnectionFolders: true },
+        connectionStorage,
+        folderStorage,
+      });
+
+      const error = (await connectionsStore.actions
+        .importConnections({ content })
+        .catch((err: Error) => err)) as Error;
+
+      expect(error.message).to.equal(
+        'Connections were imported, but their folders could not be saved: disk full'
+      );
+      expect(importConnectionsStub.called).to.be.true;
+      expect(loadAllSpy.called).to.be.true;
+    });
+
+    it('does not import folders when the preference is off', async function () {
+      const folderStorage = new InMemoryFolderStorage();
+      const saveSpy = sinon.spy(folderStorage, 'save');
+      const { connectionsStore } = renderCompassConnections({
+        preferences: { enableConnectionFolders: false },
+        folderStorage,
+      });
+
+      await connectionsStore.actions.importConnections({ content });
+
+      expect(saveSpy.called).to.be.false;
     });
   });
 });

@@ -1,12 +1,12 @@
 import React from 'react';
 import { expect } from 'chai';
 import sinon from 'sinon';
-import { ValidationStates } from './validation-states';
 import {
   createPluginTestHelpers,
   screen,
 } from '@mongodb-js/testing-library-compass';
 import { CompassSchemaValidationPlugin } from '../index';
+import { ValidationStates } from './validation-states';
 
 const { renderWithConnections } = createPluginTestHelpers(
   CompassSchemaValidationPlugin.provider.withMockServices({
@@ -92,9 +92,8 @@ describe('ValidationStates [Component]', function () {
     });
 
     it('does not render other banners', function () {
-      expect(
-        screen.queryByTestId('collection-validation-warning')
-      ).to.not.exist;
+      expect(screen.queryByTestId('collection-validation-warning')).to.not
+        .exist;
     });
   });
 
@@ -179,7 +178,7 @@ describe('ValidationStates [Component]', function () {
 
       it('renders the rules but does not offer to edit them', function () {
         expect(screen.getByTestId('validation-editor')).to.exist;
-        expect(screen.queryByTestId('enable-edit-validation-button')).to.not
+        expect(screen.queryByRole('button', { name: 'Edit rules' })).to.not
           .exist;
       });
     }
@@ -209,9 +208,7 @@ describe('ValidationStates [Component]', function () {
     });
 
     it('does not offer to edit the rules', function () {
-      expect(
-        screen.queryByTestId('enable-edit-validation-button')
-      ).to.not.exist;
+      expect(screen.queryByRole('button', { name: 'Edit rules' })).to.not.exist;
     });
   });
 
@@ -233,9 +230,8 @@ describe('ValidationStates [Component]', function () {
     });
 
     it('does not render a warning banner', function () {
-      expect(
-        screen.queryByTestId('collection-validation-warning')
-      ).to.be.not.exist;
+      expect(screen.queryByTestId('collection-validation-warning')).to.be.not
+        .exist;
     });
   });
 
@@ -257,9 +253,8 @@ describe('ValidationStates [Component]', function () {
     });
 
     it('does not render a warning banner', function () {
-      expect(
-        screen.queryByTestId('collection-validation-warning')
-      ).to.be.not.exist;
+      expect(screen.queryByTestId('collection-validation-warning')).to.be.not
+        .exist;
     });
   });
 

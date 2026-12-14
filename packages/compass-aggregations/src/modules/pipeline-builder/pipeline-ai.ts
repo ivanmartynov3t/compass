@@ -1,20 +1,20 @@
 import type { Reducer } from 'redux';
 import { getSimplifiedSchema } from '@mongodb-js/mongodb-schema';
-import toNS from 'mongodb-ns';
+import toNS from '@mongodb-js/mongodb-ns';
 import { openToast } from '@mongodb-js/compass-components';
 import type { Document } from 'mongodb';
 import { UUID } from 'bson';
 
-import type { PipelineBuilderThunkAction } from '../';
-import { isAction } from '../../utils/is-action';
-import type { PipelineParserError } from './pipeline-parser/utils';
-import type Stage from './stage';
-import { updatePipelinePreview } from './builder-helpers';
 import type { AtlasServiceError } from '@mongodb-js/atlas-service/renderer';
 import type { Logger } from '@mongodb-js/compass-logging/provider';
 import { mongoLogId } from '@mongodb-js/compass-logging/provider';
 import type { TrackFunction } from '@mongodb-js/compass-telemetry';
 import type { ConnectionInfo } from '@mongodb-js/compass-connections/provider';
+import type { PipelineBuilderThunkAction } from '../';
+import { isAction } from '../../utils/is-action';
+import type { PipelineParserError } from './pipeline-parser/utils';
+import type Stage from './stage';
+import { updatePipelinePreview } from './builder-helpers';
 
 const emptyPipelineError =
   'No pipeline was returned. Please try again with a different prompt.';
@@ -130,11 +130,14 @@ export const generateAggregationFromQuery = ({
   aggregation: { pipeline: string };
   userInput: string;
   requestId: string;
-}): PipelineBuilderThunkAction<void, PipelineGeneratedFromQueryAction> => {
-  return (dispatch, getState, { pipelineBuilder }) => {
+}): PipelineBuilderThunkAction<
+  Promise<void>,
+  PipelineGeneratedFromQueryAction
+> => {
+  return async (dispatch, getState, { pipelineBuilder }) => {
     const pipelineText = String(aggregation?.pipeline);
 
-    pipelineBuilder.reset(pipelineText);
+    await pipelineBuilder.reset(pipelineText);
 
     dispatch({
       type: AIPipelineActionTypes.PipelineGeneratedFromQuery,
@@ -306,9 +309,14 @@ export const runAIPipelineGeneration = (
       jsonResponse = await atlasAiService.getAggregationFromUserInput({
         signal: abortController.signal,
         userInput,
+        connectionId: connectionInfo.id,
         collectionName,
         databaseName,
         schema,
+        // pipelineBuilder.source holds the pipeline text as the user typed it
+        // (comments included) in both editor modes, which is what we pass
+        // along so the AI can iterate on the existing aggregation.
+        currentAggregation: pipelineBuilder.source.trim() || undefined,
         // Provide sample documents when the user has opted in in their settings.
         ...(provideSampleDocuments
           ? {
@@ -319,6 +327,7 @@ export const runAIPipelineGeneration = (
         enableStorage: !isFLE,
       });
     } catch (err: any) {
+      cleanupAbortSignal(requestId);
       if (signal.aborted) {
         // If we already aborted so we ignore the error.
         return;
@@ -351,13 +360,10 @@ export const runAIPipelineGeneration = (
         errorCode: (err as AtlasServiceError).errorCode,
       });
       return;
-    } finally {
-      // Remove the AbortController from the Map as we either finished
-      // waiting for the fetch or cancelled at this point.
-      cleanupAbortSignal(requestId);
     }
 
     if (signal.aborted) {
+      cleanupAbortSignal(requestId);
       log.info(
         mongoLogId(1_001_000_231),
         'AIPipeline',
@@ -383,6 +389,7 @@ export const runAIPipelineGeneration = (
         requestId,
         connectionInfo,
       });
+      cleanupAbortSignal(requestId);
       dispatch({
         type: AIPipelineActionTypes.AIPipelineFailed,
         errorMessage: (err as Error).message,
@@ -390,7 +397,24 @@ export const runAIPipelineGeneration = (
       return;
     }
 
-    pipelineBuilder.reset(pipelineText);
+    try {
+      await pipelineBuilder.reset(pipelineText);
+      if (
+        signal.aborted ||
+        getState().pipelineBuilder.aiPipeline.aiPipelineRequestId !== requestId
+      ) {
+        return;
+      }
+    } finally {
+      cleanupAbortSignal(requestId);
+    }
+
+    if (
+      signal.aborted ||
+      getState().pipelineBuilder.aiPipeline.aiPipelineRequestId !== requestId
+    ) {
+      return;
+    }
 
     log.info(
       mongoLogId(1_001_000_228),

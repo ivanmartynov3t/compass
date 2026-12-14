@@ -6,13 +6,13 @@ import React, {
   useState,
 } from 'react';
 import { Variant as ConfirmationModalVariant } from '@leafygreen-ui/confirmation-modal';
-import ConfirmationModal from '../components/modals/confirmation-modal';
 import { css } from '@leafygreen-ui/emotion';
+import { spacing } from '@leafygreen-ui/tokens';
+import { useId } from '@react-aria/utils';
+import ConfirmationModal from '../components/modals/confirmation-modal';
 import FormFieldContainer from '../components/form-field-container';
 import { Banner, TextInput } from '../components/leafygreen';
-import { spacing } from '@leafygreen-ui/tokens';
-import { useInitialValue } from './use-initial-value';
-import { useId } from '@react-aria/utils';
+import { getIdSelector } from '../utils/id-selector';
 
 export { ConfirmationModalVariant };
 
@@ -46,20 +46,40 @@ type OnShowConfirmationProperties = {
   confirmationId: number;
 };
 
+type OnShowCallback = (props: OnShowConfirmationProperties) => void;
+
 interface ConfirmationModalActions {
   showConfirmation: (props: ConfirmationProperties) => Promise<boolean>;
 }
 class GlobalConfirmationModalState implements ConfirmationModalActions {
   private confirmationId = 0;
-  onShowCallback: ((props: OnShowConfirmationProperties) => void) | null = null;
+  private onShowCallback: OnShowCallback | null = null;
+
+  registerHandler(callback: OnShowCallback) {
+    this.onShowCallback = callback;
+    return () => {
+      if (this.onShowCallback !== callback) {
+        return;
+      }
+      this.onShowCallback = null;
+    };
+  }
+
   showConfirmation(props: ConfirmationProperties) {
     return new Promise<boolean>((resolve, reject) => {
-      this.onShowCallback?.({
+      const request = {
         props,
         resolve,
         reject,
         confirmationId: ++this.confirmationId,
-      });
+      };
+      if (this.onShowCallback) {
+        this.onShowCallback(request);
+      } else {
+        request?.reject(
+          new Error('Confirmation modal is not registered to show confirmation')
+        );
+      }
     });
   }
 }
@@ -115,9 +135,9 @@ const warningBannerStyles = css({
   marginTop: spacing[400],
 });
 
-const ConfirmationModalStateHandler: React.FunctionComponent = ({
-  children,
-}) => {
+const ConfirmationModalStateHandler: React.FunctionComponent<{
+  children?: React.ReactNode;
+}> = ({ children }) => {
   const [confirmationProps, setConfirmationProps] = useState<
     Partial<ConfirmationProperties> & { open: boolean; confirmationId: number }
   >({
@@ -125,14 +145,10 @@ const ConfirmationModalStateHandler: React.FunctionComponent = ({
     confirmationId: -1,
   });
   const callbackRef = useRef<ConfirmationCallback>();
-  const _confirmationModalState = useInitialValue<GlobalConfirmationModalState>(
-    () => {
-      confirmationModalState.onShowCallback = ({
-        props,
-        resolve,
-        reject,
-        confirmationId,
-      }) => {
+
+  useEffect(() => {
+    const unregister = confirmationModalState.registerHandler(
+      ({ props, resolve, reject, confirmationId }) => {
         setConfirmationProps({ open: true, confirmationId, ...props });
         const onAbort = () => {
           setConfirmationProps((state) => {
@@ -145,19 +161,14 @@ const ConfirmationModalStateHandler: React.FunctionComponent = ({
           resolve(confirmed);
         };
         props.signal?.addEventListener('abort', onAbort);
-      };
-      return confirmationModalState;
-    }
-  );
-
-  useEffect(() => {
+      }
+    );
     return () => {
       callbackRef.current?.(false);
-      if (_confirmationModalState) {
-        _confirmationModalState.onShowCallback = null;
-      }
+      callbackRef.current = undefined;
+      unregister();
     };
-  }, [_confirmationModalState]);
+  }, []);
 
   const onUserAction = useCallback((value: boolean) => {
     setConfirmationProps((state) => {
@@ -212,7 +223,7 @@ const ConfirmationModalStateHandler: React.FunctionComponent = ({
           (confirmationProps.requiredInputText
             ? 'auto'
             : // TODO: Update this once https://jira.mongodb.org/browse/LG-5735 gets resolved
-              `#${initialFocusId}`)
+              getIdSelector(initialFocusId))
         }
       >
         {confirmationProps.description}
@@ -228,9 +239,9 @@ const ConfirmationModalStateHandler: React.FunctionComponent = ({
 
 const ConfirmationModalAreaMountedContext = React.createContext(false);
 
-export const ConfirmationModalArea: React.FunctionComponent = ({
-  children,
-}) => {
+export const ConfirmationModalArea: React.FunctionComponent<{
+  children?: React.ReactNode;
+}> = ({ children }) => {
   if (useContext(ConfirmationModalAreaMountedContext)) {
     return <>{children}</>;
   }

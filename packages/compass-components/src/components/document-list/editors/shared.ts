@@ -1,7 +1,8 @@
 import type React from 'react';
 import { css, cx } from '@leafygreen-ui/emotion';
 import { palette } from '@leafygreen-ui/palette';
-import type { TypeCastMap } from 'hadron-type-checker';
+import type { TypeCastMap } from '@mongodb-js/hadron-type-checker';
+import { focusOutlineColor } from '../../../hooks/use-focus-ring';
 
 const editorReset = css({
   padding: 0,
@@ -16,7 +17,7 @@ const editorReset = css({
 const editorOutline = css({
   '&:focus, &:active': {
     borderRadius: `2px`,
-    boxShadow: `0 0 0 2px ${palette.blue.light1}`,
+    boxShadow: `0 0 0 2px ${focusOutlineColor}`,
   },
 });
 

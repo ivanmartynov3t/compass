@@ -1,6 +1,4 @@
 import React from 'react';
-import { useDarkMode } from '../../hooks/use-theme';
-import { palette } from '@leafygreen-ui/palette';
 import { css, cx } from '@leafygreen-ui/emotion';
 
 const iconStyles = css({
@@ -16,8 +14,7 @@ const ServerIcon = ({
   color?: string;
   className?: string;
 }) => {
-  const darkMode = useDarkMode();
-  const stroke = color || (darkMode ? palette.white : palette.gray.dark2);
+  const stroke = color || 'currentColor';
   return (
     <svg
       className={cx(iconStyles, className)}

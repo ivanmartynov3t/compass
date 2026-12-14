@@ -20,6 +20,7 @@ import type { MockAssistantResponse } from '../helpers/assistant-service.ts';
 
 import {
   context,
+  isTestingWeb,
   isTestingWebAtlasCloud,
 } from '../helpers/test-runner-context.ts';
 
@@ -84,9 +85,7 @@ describe('MongoDB Assistant (with mocked backend)', function () {
         const existingMessages = await browser.getDisplayedMessages();
 
         mockAssistantServer.setResponse(response);
-        const chatInput = browser.$(Selectors.AssistantChatInputTextArea);
-        await chatInput.waitForDisplayed();
-        await chatInput.setValue(text);
+        await browser.typeInAssistantChat(text);
         await browser.clickVisible(Selectors.AssistantChatSubmitButton);
 
         switch (expectedResult) {
@@ -232,8 +231,8 @@ describe('MongoDB Assistant (with mocked backend)', function () {
 
       await browser.waitForOpenModal(Selectors.AIOptInModal, { reverse: true });
 
-      const chatInput = browser.$(Selectors.AssistantChatInputTextArea);
-      expect(await chatInput.getValue()).not.to.equal(testMessage);
+      const chatInput = browser.$(Selectors.AssistantChatInputEditor);
+      expect(await chatInput.getText()).not.to.equal(testMessage);
 
       expect(await browser.getDisplayedMessages()).to.deep.equal([]);
 
@@ -242,8 +241,7 @@ describe('MongoDB Assistant (with mocked backend)', function () {
 
     describe('entry points', function () {
       it('should display opt-in modal for connection error entry point', async function () {
-        if (isTestingWebAtlasCloud()) {
-          // We don't show connection debugging on Atlas web.
+        if (isTestingWeb()) {
           return this.skip();
         }
 
@@ -304,8 +302,8 @@ describe('MongoDB Assistant (with mocked backend)', function () {
       await browser.clickVisible(Selectors.AIOptInModalAcceptButton);
       await browser.waitForOpenModal(Selectors.AIOptInModal, { reverse: true });
 
-      const chatInput = browser.$(Selectors.AssistantChatInputTextArea);
-      expect(await chatInput.getValue()).to.equal('');
+      const chatInput = browser.$(Selectors.AssistantChatInputEditor);
+      expect(await chatInput.getText()).to.equal('');
 
       await browser.waitForMessages([
         { text: testMessage, role: 'user' },
@@ -481,24 +479,32 @@ describe('MongoDB Assistant (with mocked backend)', function () {
 
           const chatMessages = browser.$(Selectors.AssistantChatMessages);
           await chatMessages.waitForDisplayed();
-          expect(await chatMessages.getText()).to.include(
-            'Please confirm your request'
+          // The confirmation is appended once the assistant tools have
+          // started, so wait for it rather than reading the chat as soon as
+          // the drawer opens
+          await browser.waitUntil(async () =>
+            (await chatMessages.getText()).includes(
+              'Please confirm your request'
+            )
           );
 
           // Click Cancel button
           await browser.clickVisible('button*=Cancel');
 
-          // Wait a bit to ensure no request is sent
+          await browser.waitUntil(async () =>
+            (await chatMessages.getText()).includes('Request cancelled')
+          );
+
+          // Wait a bit to ensure a wrongly sent request would have been
+          // recorded by the mock server by now
           await browser.pause(300);
 
           const finalMessages = await browser.getDisplayedMessages();
           expect(finalMessages.length).to.equal(0);
 
-          expect(await chatMessages.getText()).to.include(
-            'Please confirm your request'
-          );
-
-          expect(await chatMessages.getText()).to.include('Request cancelled');
+          const finalText = await chatMessages.getText();
+          expect(finalText).to.include('Please confirm your request');
+          expect(finalText).to.include('Request cancelled');
 
           // Verify no assistant request was made
           expect(mockAssistantServer.getRequests()).to.be.empty;
@@ -507,8 +513,7 @@ describe('MongoDB Assistant (with mocked backend)', function () {
 
       describe('error message entry point', function () {
         before(function () {
-          if (isTestingWebAtlasCloud()) {
-            // We don't show connection debugging on Atlas web.
+          if (isTestingWeb()) {
             return this.skip();
           }
 

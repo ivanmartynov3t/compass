@@ -5,24 +5,27 @@ import {
   css,
   cx,
   palette,
+  focusOutlineColor,
   spacing,
   KeylineCard,
   SignalPopover,
   PerformanceSignals,
 } from '@mongodb-js/compass-components';
 import { debounce, find } from 'lodash';
-import { withPreferences } from 'compass-preferences-model/provider';
+import { withPreferences } from '@mongodb-js/compass-preferences-model/provider';
 import type {
   ArraySchemaType,
   DocumentSchemaType,
   SchemaField,
   SchemaType,
 } from '@mongodb-js/mongodb-schema';
+import {
+  useQueryBarQuery,
+  useChangeQueryBarQuery,
+} from '@mongodb-js/compass-query-bar';
+import detectCoordinates from '../modules/detect-coordinates';
 import { FieldType, sortTypes } from './type';
 import Minichart from './minichart';
-import detectCoordinates from '../modules/detect-coordinates';
-import { useQueryBarQuery } from '@mongodb-js/compass-query-bar';
-import { useChangeQueryBarQuery } from '@mongodb-js/compass-query-bar';
 
 const toggleCollapseButtonIconStyles = css({
   color: palette.gray.dark2,
@@ -52,7 +55,7 @@ const expandCollapseFieldButtonStyles = css({
   },
   '&:focus-visible': {
     outline: 'none',
-    boxShadow: `0 0 0 3px ${palette.blue.light1}`,
+    boxShadow: `0 0 0 3px ${focusOutlineColor}`,
   },
 });
 
@@ -137,8 +140,7 @@ function getNestedDocType(
   const arrType = find(types, { name: 'Array' });
   if (arrType) {
     return find((arrType as ArraySchemaType).types, { name: 'Document' }) as
-      | DocumentSchemaType
-      | undefined;
+      DocumentSchemaType | undefined;
   }
   return null;
 }

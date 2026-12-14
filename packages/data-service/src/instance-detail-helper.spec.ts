@@ -1,20 +1,19 @@
 import { expect } from 'chai';
 import { MongoClient } from 'mongodb';
+import { mochaTestServer } from '@mongodb-js/compass-test-server';
+import type { MongoCluster } from '@mongodb-js/compass-test-server';
+import * as fixtures from '../test/fixtures';
+import { createMongoClientMock } from '../test/helpers';
 import type { InstanceDetails } from './instance-detail-helper';
 import {
   adaptDatabaseInfo,
-  configuredKMSProviders,
   checkIsCSFLEConnection,
   getDatabasesByRoles,
   getPrivilegesByDatabaseAndCollection,
   getInstance,
   isNotAuthorized,
 } from './instance-detail-helper';
-
-import * as fixtures from '../test/fixtures';
-import { createMongoClientMock } from '../test/helpers';
-import { mochaTestServer } from '@mongodb-js/compass-test-server';
-import type { MongoCluster } from '@mongodb-js/compass-test-server';
+import { configuredKMSProviders } from './kms-providers';
 
 describe('instance-detail-helper', function () {
   const cluster = mochaTestServer();
@@ -596,7 +595,7 @@ describe('instance-detail-helper', function () {
           options: {
             autoEncryption: {
               kmsProviders: {
-                aws: {} as any,
+                aws: {},
                 local: {} as any,
               },
             },
@@ -608,7 +607,7 @@ describe('instance-detail-helper', function () {
           options: {
             autoEncryption: {
               kmsProviders: {
-                aws: {} as any,
+                aws: {},
                 local: { key: 'data' },
               },
             },
@@ -629,7 +628,7 @@ describe('instance-detail-helper', function () {
       expect(
         configuredKMSProviders({
           kmsProviders: {
-            aws: {} as any,
+            aws: {},
             local: {} as any,
           },
         })
@@ -637,7 +636,7 @@ describe('instance-detail-helper', function () {
       expect(
         configuredKMSProviders({
           kmsProviders: {
-            aws: {} as any,
+            aws: {},
             local: { key: 'data' },
           },
         })

@@ -7,7 +7,6 @@ import {
   openToast,
   ToastBody,
 } from '@mongodb-js/compass-components';
-import path from 'path';
 
 const importToastId = 'import-toast';
 const bloatedDocumentSignalToastId = 'import-toast-bloated-document';
@@ -39,7 +38,7 @@ export function showInProgressToast({
   }
 
   openToast(importToastId, {
-    title: `Importing ${path.basename(fileName)}…`,
+    title: `Importing ${fileName}\u2026`,
     description: (
       <ToastBody
         statusMessage={statusMessage}
@@ -61,7 +60,7 @@ export function showStartingToast({
   cancelImport: () => void;
 }) {
   openToast(importToastId, {
-    title: `Importing ${path.basename(fileName)}…`,
+    title: `Importing ${fileName}\u2026`,
     description: (
       <ToastBody
         statusMessage="Starting…"

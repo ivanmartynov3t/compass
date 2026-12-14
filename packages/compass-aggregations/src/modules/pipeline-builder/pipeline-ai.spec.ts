@@ -1,12 +1,14 @@
 import { expect } from 'chai';
 import Sinon from 'sinon';
-import type { PreferencesAccess } from 'compass-preferences-model';
-import { createSandboxFromDefaultPreferences } from 'compass-preferences-model';
+import type { PreferencesAccess } from '@mongodb-js/compass-preferences-model';
+import { createSandboxFromDefaultPreferences } from '@mongodb-js/compass-preferences-model';
 import type { AtlasAiService } from '@mongodb-js/compass-generative-ai/provider';
-import type { DataService } from 'mongodb-data-service';
+import type { DataService } from '@mongodb-js/mongodb-data-service';
 import configureReduxStore, {
   MockAtlasAiService,
 } from '../../../test/configure-store';
+import { toggleAutoPreview } from '../auto-preview';
+import { changeEditorValue } from './text-editor-pipeline';
 import {
   AIPipelineActionTypes,
   AI_INPUT_VISIBLE_STORAGE_KEY,
@@ -16,7 +18,7 @@ import {
   showInput,
   hideInput,
 } from './pipeline-ai';
-import { toggleAutoPreview } from '../auto-preview';
+import { PipelineBuilder } from './pipeline-builder';
 
 describe('AIPipelineReducer', function () {
   const sandbox = Sinon.createSandbox();
@@ -46,7 +48,7 @@ describe('AIPipelineReducer', function () {
         sample: sandbox.stub().resolves([{ _id: 42 }]),
         getConnectionString: sandbox.stub().returns({ hosts: [] }),
         ...mockDataService,
-      } as any,
+      },
       {
         atlasAiService: atlasAiService as any,
         preferences,
@@ -78,6 +80,7 @@ describe('AIPipelineReducer', function () {
 
         const args = fetchJsonStub.getCall(0).firstArg;
         expect(args).to.have.property('userInput', 'testing prompt');
+        expect(args).to.have.property('connectionId', 'TEST');
         expect(args).to.have.property('collectionName', 'collection');
         expect(args).to.have.property('databaseName', 'database');
         // Sample documents are currently disabled.
@@ -92,6 +95,27 @@ describe('AIPipelineReducer', function () {
         expect(store.getState().pipelineBuilder.aiPipeline.status).to.equal(
           'success'
         );
+      });
+
+      it('sends the current pipeline text as the aggregation context', async function () {
+        const currentPipeline = `[
+          // only active users
+          { $match: { status: 'active', _id: ObjectId('68a2dfe93d5adb16ebf4c866') } }
+        ]`;
+        const fetchJsonStub = sandbox.stub().resolves({
+          content: { aggregation: { pipeline: '[{ $limit: 10 }]' } },
+        });
+        const store = await configureStore({
+          getAggregationFromUserInput: fetchJsonStub,
+        });
+
+        store.dispatch(toggleAutoPreview(false));
+        await store.dispatch(changeEditorValue(currentPipeline));
+        await store.dispatch(runAIPipelineGeneration('add a limit stage'));
+
+        expect(fetchJsonStub).to.have.been.calledOnce;
+        const args = fetchJsonStub.getCall(0).firstArg;
+        expect(args).to.have.property('currentAggregation', currentPipeline);
       });
     });
 
@@ -232,6 +256,47 @@ describe('AIPipelineReducer', function () {
         'ready'
       );
     });
+
+    it('does not load a generated pipeline cancelled during parsing', async function () {
+      const store = await configureStore({
+        getAggregationFromUserInput: sandbox.stub().resolves({
+          content: { aggregation: { pipeline: '[{ $match: { _id: 1 } }]' } },
+        }),
+      });
+      store.dispatch(toggleAutoPreview(false));
+
+      let finishReset: (() => void) | undefined;
+      let resetStarted: (() => void) | undefined;
+      const pendingReset = new Promise<void>((resolve) => {
+        finishReset = resolve;
+      });
+      const started = new Promise<void>((resolve) => {
+        resetStarted = resolve;
+      });
+      const reset = sandbox
+        .stub(PipelineBuilder.prototype, 'reset')
+        .callsFake(async (_source) => {
+          resetStarted?.();
+          await pendingReset;
+        });
+
+      const generation = store.dispatch(
+        runAIPipelineGeneration('testing prompt')
+      );
+      await started;
+      store.dispatch(cancelAIPipelineGeneration());
+      finishReset?.();
+      try {
+        await generation;
+
+        expect(reset).to.have.been.calledOnce;
+        expect(store.getState().pipelineBuilder.aiPipeline.status).to.equal(
+          'ready'
+        );
+      } finally {
+        reset.restore();
+      }
+    });
   });
 
   describe('showInput / hideInput', function () {
@@ -303,7 +368,7 @@ describe('AIPipelineReducer', function () {
         'ready'
       );
 
-      store.dispatch(
+      await store.dispatch(
         generateAggregationFromQuery({
           userInput: 'group by price',
           aggregation: {

@@ -71,6 +71,8 @@ export const ConnectionFormConnectionName =
   '[data-testid="personalization-name-input"]';
 export const ConnectionFormConnectionColor =
   '[data-testid="personalization-color-input"]';
+export const ConnectionFormConnectionFolder =
+  '[data-testid="personalization-folder-input"]';
 export const ConnectionFormFavoriteCheckbox =
   '[data-testid="personalization-favorite-checkbox"]';
 export const ConnectionFormConnectButton = '[data-testid="connect-button"]';
@@ -253,9 +255,14 @@ export const ConenctionToastCancelConnectionButton =
 export const ConnectionToastErrorDebugButton =
   '[data-testid="connection-error-debug"]';
 
+// Atlas sign in toast
+export const AtlasSignInSuccessToast =
+  '[data-testid="toast-atlas-sign-in-success"]';
+
 // Connections sidebar
 export const ConnectionsTitle = '[data-testid="connections-header"]';
 export const SidebarNewConnectionButton = '[data-action="add-new-connection"]';
+export const SidebarCreateFolderButton = '[data-action="create-folder"]';
 export const ConnectButton =
   '[data-testid="sidebar-navigation-item-actions-connection-connect-action"]';
 export const ConnectDropdownButton = `[data-testid="lg-split_button-trigger"]`;
@@ -294,10 +301,9 @@ export const ImportConnectionsModalOpen =
 
 export const InUseEncryptionMarker = '[data-action="open-csfle-modal"]';
 
-export const ConnectionItems =
-  '[role="treeitem"][aria-level="1"] [data-is-connected]';
+export const ConnectionItems = '[role="treeitem"] [data-is-connected]';
 export const ConnectedConnectionItems =
-  '[role="treeitem"][aria-level="1"] [data-is-connected=true]';
+  '[role="treeitem"] [data-is-connected=true]';
 
 export const NoDeploymentsText = '[data-testid="no-deployments-text"]';
 export const AddNewConnectionButton =
@@ -311,7 +317,7 @@ export const connectionItemByName = (
     connected !== undefined
       ? `[data-is-connected="${connected.toString()}"]`
       : '';
-  return `[role="treeitem"][aria-level="1"] [data-connection-name="${connectionName}"]${connectedFilter}`;
+  return `[role="treeitem"] [data-connection-name="${connectionName}"]${connectedFilter}`;
 };
 
 // Rename Collection Modal
@@ -370,6 +376,21 @@ export const sidebarCollection = (
     return `${Sidebar} [data-connection-id="${connectionId}"][data-namespace="${dbName}.${collectionName}"]`;
   }
   return `${Sidebar} [data-namespace="${dbName}.${collectionName}"]`;
+};
+
+export const SidebarUncategorizedDropArea =
+  '[data-testid="sidebar-uncategorized-drop-area"]';
+
+export const sidebarFolder = (folderName: string): string => {
+  return `${Sidebar} [data-folder-name="${folderName}"]`;
+};
+
+export const FolderColorModal = '[data-testid="folder-color-modal"]';
+export const FolderColorApplyToConnectionsCheckbox = `${FolderColorModal} [data-testid="folder-color-apply-to-connections"]`;
+export const FolderColorModalSubmitButton = `${FolderColorModal} [data-testid="submit-button"]`;
+export const FolderColorSelectedSwatch = `${FolderColorModal} label:has(input:checked)`;
+export const folderColorSwatch = (colorCode: string): string => {
+  return `${FolderColorModal} [data-testid="color-swatch-${colorCode}"]`;
 };
 
 export const sidebarConnection = (connectionName: string): string => {
@@ -598,6 +619,21 @@ export const DocumentListFetchingStopButton =
   '[data-testid="documents-content"] [data-testid="fetching-documents"] button';
 export const DocumentListError = '[data-testid="document-list-error-summary"]';
 export const AddDataButton = '[data-testid="crud-add-data-show-actions"]';
+export const GenerateMockDataOption = '[data-action="generate-mock-data"]';
+export const MockDataGeneratorModal =
+  '[data-testid="generate-mock-data-modal"]';
+export const MockDataGeneratorNext = `${MockDataGeneratorModal} [data-testid="next-step-button"]`;
+export const MockDataGeneratorSchema = `${MockDataGeneratorModal} [data-testid="raw-schema-confirmation"]`;
+export const MockDataGeneratorLoader = `${MockDataGeneratorModal} [data-testid="raw-schema-confirmation-loader"]`;
+export const MockDataGeneratorSchemaError = `${MockDataGeneratorModal} [data-testid="schema-analysis-error-banner"]`;
+export const MockDataGeneratorRetry = `${MockDataGeneratorModal} [data-testid="retry-analysis-button"]`;
+export const MockDataGeneratorPreview = `${MockDataGeneratorModal} [data-testid="preview-documents"]`;
+export const MockDataGeneratorCount = `${MockDataGeneratorModal} [data-testid="document-count-input"]`;
+export const MockDataGeneratorError = `${MockDataGeneratorModal} [data-testid="error-banner"]`;
+export const MockDataGeneratorSettings = `${MockDataGeneratorModal} [data-testid="sample-values-banner-settings-button"]`;
+export const MockDataGeneratorSampleValuesBanner = `${MockDataGeneratorModal} [data-testid="sample-values-banner"]`;
+export const MockDataGeneratorScript = `${MockDataGeneratorModal} [data-testid="mock-data-script"]`;
+export const MockDataGeneratorRunCommand = `${MockDataGeneratorModal} [data-testid="mock-data-run-command"]`;
 export const EditDocumentButton = '[data-testid="edit-document-button"]';
 export const InsertDocumentOption =
   '[data-testid="crud-add-data-insert-document-action"]';
@@ -1347,8 +1383,6 @@ export const ExportJSONFormatCanonical =
 export const ExportToast = '[data-testid="toast-export-toast"]';
 export const ExportToastAbort =
   '[data-testid="toast-export-toast"] [data-testid="toast-action-stop"]';
-export const ExportToastShowFile =
-  '[data-testid="toast-export-toast"] [data-testid="toast-action-show file"]';
 
 export const exportModalExportField = (fieldName: string): string => {
   return `[data-testid="export-modal"] input[type="checkbox"][name="${fieldName}"]`;
@@ -1580,10 +1614,11 @@ export const SideDrawerCloseButton = `[data-testid="${
 // Assistant
 export const AssistantDrawerButton = 'button[aria-label="MongoDB Assistant"]';
 export const AssistantDrawerCloseButton = `[data-testid="lg-drawer-close_button"]`;
+export const AssistantChat = '[data-testid="assistant-chat"]';
 export const AssistantChatMessages = '[data-testid="assistant-chat-messages"]';
 export const AssistantChatMessage = '[data-testid^="assistant-message-"]';
 export const AssistantChatInput = '[data-testid="assistant-chat-input"]';
-export const AssistantChatInputTextArea = `${AssistantChatInput} textarea`;
+export const AssistantChatInputEditor = `${AssistantChatInput} [role="textbox"]`;
 export const AssistantChatSubmitButton = `${AssistantChatInput} button[aria-label="Send message"]`;
 export const AssistantClearChatButton = '[data-testid="assistant-clear-chat"]';
 export const AssistantConfirmClearChatModal =

@@ -1,4 +1,5 @@
 import { expect } from 'chai';
+import { MongoClient } from 'mongodb';
 import type { CompassBrowser } from '../helpers/compass-browser.ts';
 import {
   init,
@@ -9,7 +10,6 @@ import {
 } from '../helpers/compass.ts';
 import type { Compass } from '../helpers/compass.ts';
 import * as Selectors from '../helpers/selectors.ts';
-import { MongoClient } from 'mongodb';
 
 import delay from '../helpers/delay.ts';
 import type { ConnectFormState } from '../helpers/connect-form-state.ts';
@@ -1468,18 +1468,13 @@ describe('CSFLE / QE', function () {
       await browser.clickVisible(Selectors.AssistantDrawerButton);
       await browser.$(Selectors.AssistantDrawerCloseButton).waitForDisplayed();
 
-      const chatInput = browser.$(Selectors.AssistantChatInputTextArea);
-      await chatInput.waitForDisplayed();
-      await chatInput.setValue('What is mongodb?');
+      await browser.typeInAssistantChat('What is mongodb?');
       await browser.clickVisible(Selectors.AssistantChatSubmitButton);
 
-      // Wait for AssistantChatSubmitButton to be disabled
-      await browser.waitUntil(async () => {
-        const isDiabled = await browser
-          .$(Selectors.AssistantChatSubmitButton)
-          .getAttribute('aria-disabled');
-        return isDiabled === 'true';
-      });
+      await browser.waitUntil(
+        () => mockAssistantServer.getRequests().length === 1,
+        { timeoutMsg: 'Expected the assistant to send a request' }
+      );
 
       const requests = mockAssistantServer.getRequests();
       expect(requests.length).to.equal(1);
@@ -1500,7 +1495,10 @@ describe('CSFLE / QE', function () {
         browser.$(Selectors.ConnectionToastErrorDebugButton)
       );
 
-      await browser.$(Selectors.AssistantChatMessages).isDisplayed();
+      await browser.waitUntil(
+        () => mockAssistantServer.getRequests().length === 1,
+        { timeoutMsg: 'Expected the assistant to send a request' }
+      );
 
       const requests = mockAssistantServer.getRequests();
       expect(requests.length).to.equal(1);

@@ -1,17 +1,17 @@
 import React, { useCallback } from 'react';
-import { Checkbox } from './leafygreen';
 import { spacing } from '@leafygreen-ui/tokens';
 import { css, cx } from '@leafygreen-ui/emotion';
 import { palette } from '@leafygreen-ui/palette';
 import { useDarkMode } from '../hooks/use-theme';
+import { Checkbox } from './leafygreen';
 
-const checkboxStyles = css({
+export const checkboxStyles = css({
   padding: spacing[100],
 });
 
-const checkboxSelectAllStyles = css({ paddingRight: 0 });
+export const checkboxSelectAllStyles = css({ paddingRight: 0 });
 
-const containerStyles = css({
+export const containerStyles = css({
   display: 'flex',
   flexDirection: 'column',
 });
@@ -19,7 +19,7 @@ const containerStyles = css({
 const evenRowStylesDark = css({ backgroundColor: palette.gray.dark3 });
 const evenRowStylesLight = css({ backgroundColor: palette.gray.light3 });
 
-const listHeaderStyles = css({
+export const listHeaderStyles = css({
   display: 'flex',
   alignItems: 'center',
   fontWeight: 600,
@@ -27,19 +27,30 @@ const listHeaderStyles = css({
   flexShrink: 0,
   padding: `${spacing[100]}px 0px`,
 });
-const listBodyStyles = css({
+export const listBodyStyles = css({
   overflow: 'auto',
 });
 const listItemStyles = css({
   padding: `${spacing[100]}px 0px`,
 });
+const listItemWithIconStyles = css({
+  display: 'flex',
+  alignItems: 'center',
+});
+const iconLabelStyles = css({
+  display: 'flex',
+  alignItems: 'center',
+  gap: spacing[100],
+  flex: 1,
+});
 
-const selectAllLabelStyles = css({ lineHeight: '16px' });
+export const selectAllLabelStyles = css({ lineHeight: '16px' });
 
-type SelectItem = {
+export type SelectItem = {
   id: string;
   selected: boolean;
   disabled?: boolean;
+  icon?: React.ReactNode;
 };
 
 type SelectListProps<T extends SelectItem> = {
@@ -99,6 +110,7 @@ export function SelectList<T extends SelectItem>(
       <div className={listHeaderStyles}>
         <Checkbox
           className={cx(checkboxStyles, checkboxSelectAllStyles)}
+          id="select-list-all"
           data-testid="select-list-all-checkbox"
           aria-label="Select all"
           onChange={handleSelectAllChange}
@@ -111,16 +123,25 @@ export function SelectList<T extends SelectItem>(
       <div className={listBodyStyles}>
         {items.map((item, index) => (
           <div
-            className={cx(listItemStyles, index % 2 === 0 && evenRowStyles)}
+            className={cx(
+              listItemStyles,
+              !!item.icon && listItemWithIconStyles,
+              index % 2 === 0 && evenRowStyles
+            )}
             key={`select-list-item-${item.id}`}
             data-testid={`select-list-item-${item.id}`}
           >
             <Checkbox
               className={checkboxStyles}
               key={`select-${item.id}`}
+              id={`select-${item.id}`}
               name={`select-${item.id}`}
               data-testid={`select-${item.id}`}
-              label={item[label.displayLabelKey]}
+              label={
+                item.icon
+                  ? undefined
+                  : (item[label.displayLabelKey] as React.ReactNode)
+              }
               aria-label={
                 item[label.ariaLabelKey ?? label.displayLabelKey] as string
               }
@@ -128,6 +149,12 @@ export function SelectList<T extends SelectItem>(
               checked={item.selected}
               disabled={item.disabled || disabled}
             />
+            {!!item.icon && (
+              <div className={iconLabelStyles}>
+                {item.icon}
+                {item[label.displayLabelKey] as React.ReactNode}
+              </div>
+            )}
           </div>
         ))}
       </div>

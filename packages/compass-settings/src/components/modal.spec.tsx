@@ -42,6 +42,7 @@ describe('SettingsModal', function () {
             onSelectTab={onSelectTabSpy}
             selectedTab={undefined}
             hasChangedSettings={false}
+            isSaving={false}
             userConfigurableSettings={{ autoUpdates: true }}
             {...props}
           />
@@ -65,12 +66,30 @@ describe('SettingsModal', function () {
 
     await waitFor(() => {
       const container = screen.getByTestId('settings-modal');
-      const saveButton = within(container).getByTestId('submit-button');
+      const saveButton = within(container).getByRole('button', {
+        name: 'Save',
+      });
       expect(saveButton).to.exist;
 
       userEvent.click(saveButton);
       expect(onSaveSpy.calledOnce).to.be.true;
     });
+  });
+
+  it('shows a spinner and disables the save button while saving', function () {
+    renderSettingsModal({
+      isOpen: true,
+      hasChangedSettings: true,
+      isSaving: true,
+    });
+
+    const saveButton = within(screen.getByTestId('settings-modal')).getByRole(
+      'button',
+      { name: /save/i }
+    );
+
+    expect(within(saveButton).getByTitle('Saving settings')).to.exist;
+    expect(saveButton.getAttribute('aria-disabled')).to.equal('true');
   });
 
   it('does not show empty categories', async function () {
@@ -83,7 +102,7 @@ describe('SettingsModal', function () {
       expect(sidebar).to.exist;
     });
 
-    for (const option of ['privacy']) {
+    for (const option of ['privacy', 'ai', 'preview']) {
       const button = within(sidebar).queryByTestId(`sidebar-${option}-item`);
       expect(button, `it renders ${option} button`).to.not.exist;
     }
